@@ -27,3 +27,6 @@ app/google-services.json
 
 # Configuración local de Android Studio
 .idea/
+
+# Salidas de compilacion de cualquier modulo
+build/
