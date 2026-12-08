@@ -1,0 +1,1 @@
+- **Windows:** la música ya suena; libmpv viene incluida en el instalador

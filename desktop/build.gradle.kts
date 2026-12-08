@@ -9,7 +9,7 @@ plugins {
 
 group = "com.kevshupp.kevmusic"
 // Versión del PC, independiente de la app Android. publicar.sh la sube y crea el tag desktop-v<versión>
-version = "1.9.0"
+version = "1.9.1"
 
 // La app conoce su propia versión (para buscar actualizaciones) mediante un objeto generado
 val generateBuildInfo by tasks.registering {
@@ -120,6 +120,8 @@ compose.desktop {
         // Para fijar WM_CLASS (ver setWmClass() en Main.kt) y que Cinnamon asocie la ventana con su lanzador
         jvmArgs += listOf("--add-opens", "java.desktop/sun.awt.X11=ALL-UNNAMED")
         nativeDistributions {
+            // appResources/windows-x64/libmpv-2.dll la descarga desktop-release.yml antes de empaquetar el .msi
+            appResourcesRootDir.set(project.layout.projectDirectory.dir("appResources"))
             targetFormats(TargetFormat.Deb, TargetFormat.AppImage, TargetFormat.Msi)
             packageName = "kevmusic-desktop"
             packageVersion = project.version.toString()

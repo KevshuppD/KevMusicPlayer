@@ -107,6 +107,24 @@ jobs:
           cache: 'gradle'
           cache-dependency-path: desktop/*.gradle.kts
 
+      # libmpv no viene con Windows: se incluye en el paquete. Build LGPL de zhongfly/mpv-winbuild, que solo conserva
+      # 30 días de versiones, por eso se toma la última y se comprueba con su sha256.txt
+      - name: Download libmpv
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          DL=$(cygpath -u "$RUNNER_TEMP")/libmpv
+          gh release download --repo zhongfly/mpv-winbuild --dir "$DL" --pattern 'mpv-dev-lgpl-x86_64-2*.7z' --pattern 'sha256.txt'
+          (cd "$DL" && sha256sum --check --ignore-missing sha256.txt)
+          7z e "$DL"/mpv-dev-lgpl-x86_64-2*.7z -oappResources/windows-x64 libmpv-2.dll -r
+          python -c "import ctypes; ctypes.CDLL(r'$(cygpath -w "$PWD/appResources/windows-x64/libmpv-2.dll")').mpv_create"
+          NAME=$(basename "$DL"/mpv-dev-lgpl-x86_64-2*.7z)
+          printf '%s\n' "libmpv-2.dll: mpv (LGPLv2.1+) con FFmpeg (LGPLv3), sin modificar." \
+            "Paquete: $NAME de https://github.com/zhongfly/mpv-winbuild" \
+            "Codigo fuente: https://github.com/mpv-player/mpv y https://github.com/FFmpeg/FFmpeg" \
+            "Licencias: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html y https://www.gnu.org/licenses/lgpl-3.0.html" \
+            > appResources/windows-x64/libmpv-LICENCIA.txt
+
       # Sin firma de código: SmartScreen avisa ("Más información" → "Ejecutar de todas formas")
       - name: Build .msi and portable bundle
         env:

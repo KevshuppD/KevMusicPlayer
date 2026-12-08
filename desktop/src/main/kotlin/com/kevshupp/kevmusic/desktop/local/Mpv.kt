@@ -168,12 +168,16 @@ class Mpv private constructor(private val lib: LibMpv, private val ctx: Pointer)
             }
         }.onFailure {
             unavailableReason = if (it is UnsatisfiedLinkError)
-                "Falta libmpv. Instálala con: sudo apt install libmpv2"
+                if (com.kevshupp.kevmusic.desktop.Platform.isWindows) "Falta libmpv-2.dll. Vuelve a instalar KevMusic Desktop."
+                else "Falta libmpv. Instálala con: sudo apt install libmpv2"
             else "No se pudo iniciar el audio: ${it.message}"
         }.getOrNull()
 
         private fun loadLib(): LibMpv {
-            val names = if (com.kevshupp.kevmusic.desktop.Platform.isWindows) listOf("libmpv-2", "mpv-2", "mpv")
+            // En Windows la DLL viene dentro del paquete (recursos de la app); si no está, se busca en el sistema
+            val bundled = System.getProperty("compose.application.resources.dir")
+                ?.let { java.io.File(it, "libmpv-2.dll") }?.takeIf { it.isFile }?.absolutePath
+            val names = if (com.kevshupp.kevmusic.desktop.Platform.isWindows) listOfNotNull(bundled, "libmpv-2", "mpv-2", "mpv")
             else listOf("mpv", "libmpv.so.2", "libmpv.so.1")
             var last: Throwable? = null
             for (n in names) {
