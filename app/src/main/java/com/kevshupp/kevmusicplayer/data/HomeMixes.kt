@@ -20,9 +20,14 @@ object HomeMixes {
     private const val MIN_MIX_SONGS = 3
     private const val MAX_FILLER_PER_ARTIST = 4
     private const val CORE_GENRE_SHARE = 0.3
+    // Los mixes salen de un grupo de los más escuchados y cada día se sortean entre ellos: antes eran siempre los mismos 3 artistas
+    private const val ARTIST_POOL = 6
+    private const val ARTIST_MIXES = 3
+    private const val GENRE_POOL = 4
+    private const val GENRE_MIXES = 2
 
     /** Sube si cambia la forma de elegir las canciones, para que las mezclas guardadas se rehagan al actualizar. */
-    private const val STORE_VERSION = 2
+    private const val STORE_VERSION = 3
     private const val PREFS = "home_mixes_prefs"
     private const val KEY_STAMP = "stamp"
     private const val KEY_MIXES = "mixes"
@@ -113,6 +118,10 @@ object HomeMixes {
             .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
             .firstOrNull()?.key
 
+    /** Elige [count] de [pool] según el día (misma semilla, mismo resultado) y los deja en su orden de escucha. */
+    private fun <T> rotate(pool: List<T>, count: Int, random: Random): List<T> =
+        if (pool.size <= count) pool else pool.shuffled(random).take(count).sortedBy { pool.indexOf(it) }
+
     fun build(songs: List<AudioFile>, now: Long = System.currentTimeMillis()): List<HomeMix> {
         if (songs.isEmpty()) return emptyList()
         val random = Random(now / DAY_MS)
@@ -125,7 +134,8 @@ object HomeMixes {
         byArtist.entries
             .filter { (_, list) -> list.size >= 3 && list.sumOf { it.playCount } > 0 }
             .sortedWith(compareByDescending<Map.Entry<String, MutableList<AudioFile>>> { (_, list) -> list.sumOf { it.playCount } }.thenBy { it.key })
-            .take(3)
+            .take(ARTIST_POOL)
+            .let { rotate(it, ARTIST_MIXES, random) }
             .forEach { (artist, own) ->
                 // Sobre todo sus canciones; de otros artistas, como mucho un tercio y nunca más que las suyas
                 val ownCount = minOf(own.size, MIX_SIZE)
@@ -143,7 +153,8 @@ object HomeMixes {
             .groupBy { it.genre.trim() }
             .filter { (_, list) -> list.size >= 8 }
             .entries.sortedByDescending { (_, list) -> list.sumOf { it.playCount } }
-            .take(2)
+            .take(GENRE_POOL)
+            .let { rotate(it, GENRE_MIXES, random) }
             .forEach { (genre, list) ->
                 mixes += HomeMix(
                     "genre:$genre", "Mix $genre", "$genre Mix",

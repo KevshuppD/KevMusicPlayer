@@ -2,10 +2,10 @@
 
 Punto de entrada de la documentación del proyecto. Lo común a todo el repositorio está aquí; el detalle de cada subapp, en su archivo:
 
-- **[`app.md`](app.md):** app Android (`app/`): arquitectura, nube, reglas críticas, Telegram, videos, estilo visual, compilación y optimizaciones.
+- **[`app.md`](app.md):** índice corto de la app Android (`app/`): mapa del código, reglas que no se pueden romper y tabla "qué leer". El detalle está en `app/docs/*.md` (nube, núcleo, ajustes, Telegram, videos, dispositivos, Soulseek, estilo, publicación, pruebas, rendimiento): léelo bajo demanda.
 - **[`desktop.md`](desktop.md):** KevMusic Desktop (`desktop/`): puente con el teléfono y su protocolo, Soulseek, YouTube Music, empaquetado y rendimiento en el PC.
 
-**Antes de tocar una subapp, lee su archivo.** Un cambio en `data/remote/` o en el protocolo afecta a las dos: lee ambos. Cada dato va en un solo archivo.
+**Antes de tocar una subapp, lee su archivo (y, en la app, el `app/docs/` que indique su tabla).** Un cambio en `data/remote/` o en el protocolo afecta a las dos: lee ambos. Cada dato va en un solo archivo.
 
 ---
 
@@ -44,17 +44,16 @@ Punto de entrada de la documentación del proyecto. Lo común a todo el reposito
 ---
 
 ## 4. Publicación (reglas comunes)
+- **Solo los tags `v*` publican release** (`release.yml`). Un tag de otro nombre (p. ej. `miamor`, 11/12/2026) marca un punto del historial y no compila nada.
 - **No esperar a que termine la release:** tras empujar el tag, avisar que quedó subido y terminar, sin vigilar la compilación. El dueño la vigila y avisa si pasa algo.
 - **Límite de la API de GitHub:** sin sesión, `api.github.com` permite 60 consultas por hora **por IP pública**, y el PC y el teléfono comparten la del router. No vigilar las compilaciones consultando la API en bucle: el 23/10/2026 se agotó y "Buscar actualizaciones" del teléfono (`AppUpdater.checkUpdate()`, que con cualquier respuesta distinta de 200 devuelve `null`) decía que no había versión nueva durante 15 min. Para comprobar una release, una o dos consultas espaciadas, o sin la API: `git ls-remote --tags origin`, la redirección de `github.com/<repo>/releases/latest` o `github.com/<repo>/releases.atom`. **Desde la app 1.18.4 y el PC 1.8.2** los buscadores de actualizaciones (`AppUpdater.latestRelease()`, `Updater.check()`) usan `releases.atom` si la API falla, y el paquete y las notas por sus direcciones fijas; "no se pudo comprobar" ya no se muestra como "al día". El 08/11/2026 se volvió a agotar (las ~15 aperturas del PC en pruebas gastan una consulta cada una).
 
 ---
 
 ## 5. Pendientes
-- **Trabajo del 11/11/2026 sin commit ni release (probar y luego commitear).** Detalle de cada punto en `app.md` (§G.4) y `desktop.md`. Todo compila; se probó a medias en el teléfono (moto g35, debug instalada) y en el PC con `desktop/probar.sh`.
-  - **PC sin teléfono:** carátulas y letras de respaldo (`OfflineExtras.kt`: archivo bajo demanda → Deezer; nube → LrcLib); "cargando" visible al pedir una canción bajo demanda; YouTube Music solo acepta el mismo artista (People Pt.2 bajaba un cover en piano); bot de Telegram del teléfono guardado en disco (`tg_phone_bot`).
-  - **Descargar › Telegram sin teléfono** (`PcTelegramDownloads.kt`): busca en Deezer desde el PC y descarga con la sesión de Telegram del PC a la música del PC. **Sin probar:** el usuario inició sesión pero dijo que "no descarga nada"; falta ver qué estado muestra la cola (en cola / pidiendo / falló y motivo).
-  - **Cierre nativo de TDLib** (SIGSEGV en `std::ostream::_M_insert<double>`): GTK se carga ahora al arrancar (`Mpv.fixNumericLocale()`). No confirmado que no vuelva. Hubo otro `hs_err_pid9650.log` cortado (sin pila) a las 12:06, al cerrar yo la app con `kill`; si reaparece con la app abierta, revisar.
-  - **UI del PC:** botón de perfil en Inicio (`ProfileButton.kt`) y Ajustes por categorías con temas en cuadrícula.
-  - **Teléfono ↔ PC:** botón Dispositivos en el reproductor (`DevicesDialog.kt`, donde estaba la luna; el temporizador pasó a "Más opciones", que se reordenó); el PC ya no sale en Transmitir. Mientras suena en el PC, el teléfono es control remoto (`PcRemote.kt`, mensajes `pcPlayback`/`pcCmd`/`handoffBack`). `handoff` ahora funciona aunque el PC ya estuviera en modo PC. Último arreglo sin probar: abrir la app ya no reinicia la canción del PC.
-  - Por decidir: si el aviso "Sonando en <PC> · Traer aquí" sobre la barra sobra ahora que está el botón Dispositivos.
-- **Escuchar juntos: calibrar con el micrófono (app, `data/together/TogetherController.kt`).** En el modo juntos el reloj ya queda a ~5–20 ms; lo que falta es el retraso de salida de audio de cada teléfono (altavoz 20–80 ms, Bluetooth +150–300 ms), que hoy se compensa a mano con "Ajuste fino". Idea: botón "Calibrar" con ambos teléfonos juntos; cada uno emite un pitido corto en un instante acordado por el reloj común, el micrófono de uno graba ambos y la distancia entre pitidos se guarda en `settings_prefs/together_offset_ms`. Meta: ±10–20 ms. Necesita permiso de micrófono (ya lo usa el visualizador).
+- **Verificar en el teléfono (cambios del 11/12/2026, commit etiquetado `miamor`, aún sin release):** onboarding con sesión de Google sin diálogo de copia (probar con `pm clear` de la debug; elige la cuenta el dueño); "Hecho para ti" rotando en la release (la release no había cambiado nunca: se desconoce si además hay datos distintos que en la debug); pestañas de la biblioteca retenidas (comprobar que cada una conserva su scroll al volver); campo de búsqueda oculto en Carpetas y Playlists; barra inferior y encabezado de letras. Detalle en `app/docs/`.
+- **PC:** `desktop/.../HomeMixes.kt` aún no rota artistas y géneros como el teléfono. **Por decidir:** si el aviso "Sonando en <PC> · Traer aquí" sobra con el botón Dispositivos.
+- **Sin confirmar desde el 11/11/2026** (el código ya está en el historial, c643bcf y v1.20.0): Descargar › Telegram sin teléfono en el PC (el dueño dijo que "no descarga nada"; falta ver el estado de la cola) y que no vuelva el cierre nativo de TDLib (SIGSEGV; GTK se carga al arrancar con `Mpv.fixNumericLocale()`; si aparece un `hs_err_pid*.log` con la app abierta, revisarlo).
+- **Pausa espontánea (11/12/2026):** la release se pausó sola sin foco perdido ni tecla Bluetooth (ver `app/docs/pruebas.md`). Si se repite, leer `Playback_PlayWhenReady` en el log de una debug depurable.
+- **Pruebas de dispositivo inconclusas:** `VideoClipSpeedTest` y `AudioWriteSafetyTest` se saltan por `assumeTrue` en la debug vacía; para validarlos hay que completar su onboarding y darles canciones.
+- **Escuchar juntos: calibrar con el micrófono (app, `data/together/TogetherController.kt`).** El reloj ya queda a ~5–20 ms; falta el retraso de salida de audio de cada teléfono (altavoz 20–80 ms, Bluetooth +150–300 ms), hoy compensado a mano con "Ajuste fino". Idea: botón "Calibrar" con ambos teléfonos juntos; cada uno emite un pitido en un instante acordado por el reloj común, el micrófono de uno graba ambos y la distancia entre pitidos se guarda en `settings_prefs/together_offset_ms`. Meta: ±10–20 ms. Usa el permiso de micrófono que ya tiene el visualizador.

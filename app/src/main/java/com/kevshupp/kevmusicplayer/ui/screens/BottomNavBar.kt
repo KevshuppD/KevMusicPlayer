@@ -57,7 +57,7 @@ fun BottomNavBar(
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                 spotColor = MaterialTheme.colorScheme.primary.copy(alpha = if (enableTransparency) 0.22f else 0.08f)
             ),
-        color = if (enableTransparency) MaterialTheme.colorScheme.surface.copy(alpha = 0.92f) else MaterialTheme.colorScheme.surface,
+        color = if (enableTransparency) MaterialTheme.colorScheme.surface.copy(alpha = 0.97f) else MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             1.dp,
             MaterialTheme.colorScheme.onSurface.copy(alpha = if (enableTransparency) 0.08f else 0.12f)
@@ -92,7 +92,7 @@ fun BottomNavBar(
                         Card(
                             shape = RoundedCornerShape(20.dp),
                             colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (enableTransparency) 0.35f else 0.55f)
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (enableTransparency) 0.75f else 0.85f)
                             ),
                             border = BorderStroke(
                                 1.dp,

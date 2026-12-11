@@ -484,15 +484,14 @@ fun ScrollingLyricsView(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .background(
+                    // Opaque behind the text (lyrics used to show through the artist line); fades only in the last stretch
                     Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Black.copy(alpha = 0.9f),
-                            Color.Black.copy(alpha = 0.7f),
-                            Color.Transparent
-                        )
+                        0f to Color.Black.copy(alpha = 0.97f),
+                        0.75f to Color.Black.copy(alpha = 0.95f),
+                        1f to Color.Transparent
                     )
                 )
-                .padding(horizontal = 24.dp, vertical = 20.dp),
+                .padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
