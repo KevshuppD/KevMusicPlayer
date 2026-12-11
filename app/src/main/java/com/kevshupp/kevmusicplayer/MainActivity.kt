@@ -821,6 +821,14 @@ fun OnboardingFlow(
 ) {
     val context = LocalContext.current
     var step by remember { mutableStateOf(1) } // 1: Backup check, 2: Music library source, 3: Theme selection
+    var signedInInOnboarding by remember { mutableStateOf(false) }
+    // Signed in: after choosing the music folder the app starts (no theme step; that and the rest live in Settings)
+    val finishOrTheme = {
+        if (signedInInOnboarding) {
+            settingsPrefs.edit().putBoolean("is_first_run", false).apply()
+            onDismiss()
+        } else step = 3
+    }
     var selectedTheme by remember {
         mutableStateOf(settingsPrefs.getString("app_theme", "cyberpunk") ?: "cyberpunk")
     }
@@ -895,7 +903,7 @@ fun OnboardingFlow(
                 if (path != null) {
                     settingsPrefs.edit().putString("music_folder_path", path).apply()
                     android.widget.Toast.makeText(context, "Biblioteca configurada en: $path", android.widget.Toast.LENGTH_SHORT).show()
-                    step = 3
+                    finishOrTheme()
                 } else {
                     android.widget.Toast.makeText(context, "No se pudo obtener la ruta física de la carpeta", android.widget.Toast.LENGTH_LONG).show()
                 }
@@ -907,8 +915,6 @@ fun OnboardingFlow(
     }
 
     var isOnboardingSigningIn by remember { mutableStateOf(false) }
-    var showOnboardingRestoreDialog by remember { mutableStateOf(false) }
-    var onboardingCloudBackupMetadata by remember { mutableStateOf<com.kevshupp.kevmusicplayer.data.cloud.CloudBackupMetadata?>(null) }
 
     val onboardingGoogleSignInLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -918,17 +924,13 @@ fun OnboardingFlow(
             viewModel.handleGoogleSignInResult(
                 context = context,
                 intent = result.data,
-                onSuccess = { user ->
-                    viewModel.getLatestCloudBackupInfo(context) { metadata ->
-                        isOnboardingSigningIn = false
-                        if (metadata != null) {
-                            onboardingCloudBackupMetadata = metadata
-                            showOnboardingRestoreDialog = true
-                        } else {
-                            android.widget.Toast.makeText(context, "Sesión iniciada con Google.", android.widget.Toast.LENGTH_SHORT).show()
-                            step = 2
-                        }
-                    }
+                onSuccess = { _ ->
+                    // Real-time sync brings lists, stats and lyrics by itself: no cloud-copy lookup or dialog.
+                    // Signed in, the only thing left to ask is where the local music is.
+                    isOnboardingSigningIn = false
+                    signedInInOnboarding = true
+                    android.widget.Toast.makeText(context, "Sesión iniciada con Google.", android.widget.Toast.LENGTH_SHORT).show()
+                    step = 2
                 },
                 onError = { error ->
                     isOnboardingSigningIn = false
@@ -1268,7 +1270,7 @@ fun OnboardingFlow(
                                 OutlinedButton(
                                     onClick = {
                                         settingsPrefs.edit().remove("music_folder_path").remove("extra_music_folders").apply()
-                                        step = 3
+                                        finishOrTheme()
                                     },
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1427,73 +1429,6 @@ fun OnboardingFlow(
             )
         }
 
-        if (showOnboardingRestoreDialog && onboardingCloudBackupMetadata != null) {
-        val meta = onboardingCloudBackupMetadata!!
-        val dateFormat = java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale.getDefault())
-        AlertDialog(
-            onDismissRequest = {
-                showOnboardingRestoreDialog = false
-                step = 2
-            },
-            title = {
-                Text("¡Copia en la Nube Encontrada!", fontWeight = FontWeight.Bold)
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Se encontró una copia de seguridad en tu cuenta de Google. ¿Deseas restaurar tus listas, letras y configuraciones ahora?",
-                        fontSize = 13.sp
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("📅 Fecha: ${dateFormat.format(java.util.Date(meta.timestamp))}", fontSize = 12.sp)
-                            if (meta.device.isNotBlank()) Text("📱 Dispositivo: ${meta.device}", fontSize = 12.sp)
-                            if (meta.playlistsCount > 0 || meta.tracksCount > 0) {
-                                Text("🎵 ${meta.playlistsCount} playlists • ${meta.tracksCount} canciones", fontSize = 12.sp)
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showOnboardingRestoreDialog = false
-                        viewModel.restoreCloudBackup(
-                            context = context,
-                            onSuccess = {
-                                settingsPrefs.edit().putBoolean("is_first_run", false).apply()
-                                android.widget.Toast.makeText(context, "¡Copia restaurada con éxito!", android.widget.Toast.LENGTH_LONG).show()
-                                onDismiss()
-                            },
-                            onError = { err ->
-                                android.widget.Toast.makeText(context, "Error al restaurar: $err", android.widget.Toast.LENGTH_LONG).show()
-                                step = 2
-                            }
-                        )
-                    },
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("Restaurar Ahora", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showOnboardingRestoreDialog = false
-                        step = 2
-                    }
-                ) {
-                    Text("Configurar desde cero")
-                }
-            },
-            shape = RoundedCornerShape(24.dp)
-        )
-    }
 }
 }
 

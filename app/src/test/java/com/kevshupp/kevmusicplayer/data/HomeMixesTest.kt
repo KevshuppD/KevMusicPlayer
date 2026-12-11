@@ -107,4 +107,17 @@ class HomeMixesTest {
         val stored = HomeMixes.encode(HomeMixes.build(library.map { it.copy(playCount = 0, lastPlayed = 0) }, now))
         assertEquals(null, HomeMixes.resolve(stored, library))
     }
+
+    @Test
+    fun artistMixesRotateAcrossDaysButStayWithinTheMostPlayed() {
+        val names = listOf("A1", "A2", "A3", "A4", "A5", "A6", "A7")
+        val lib = names.flatMapIndexed { i, n -> (1L..5).map { song(i * 10L + it, n, "G$i", plays = 50 - i) } }
+        val sets = (0..9).map { d ->
+            HomeMixes.build(lib, now + d * day).filter { it.id.startsWith("artist:") }.map { it.id.removePrefix("artist:") }
+        }
+        assertTrue(sets.all { it.size == 3 })
+        assertTrue("el mismo trío todos los días", sets.toSet().size > 1)
+        assertTrue("A7 está fuera del grupo de 6", sets.none { "A7" in it })
+        sets.forEach { assertEquals(it.sortedBy(names::indexOf), it) }
+    }
 }

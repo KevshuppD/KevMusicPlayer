@@ -44,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.net.Uri
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.graphicsLayer
 import android.util.LruCache
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -528,7 +530,8 @@ fun LibraryScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedTextField(
+                    // Folders and Playlists don't filter by text: hide the field there instead of showing one that does nothing
+                    if (activeTab != "Folders" && activeTab != "Playlists") OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         placeholder = { 
@@ -575,7 +578,7 @@ fun LibraryScreen(
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
-                    )
+                    ) else Spacer(Modifier.weight(1f))
 
                     val showLocateButtonMain = activeTab == "Songs" && scrollTargetIndex != -1
                     val disableAnims = com.kevshupp.kevmusicplayer.ui.theme.LocalDisableAnimations.current
@@ -765,25 +768,30 @@ fun LibraryScreen(
                             .weight(1f)
                     ) {
                         val disableAnimations = com.kevshupp.kevmusicplayer.ui.theme.LocalDisableAnimations.current
-                        AnimatedContent(
-                            targetState = activeTab,
-                            transitionSpec = {
-                                if (disableAnimations) {
-                                    ContentTransform(EnterTransition.None, ExitTransition.None)
-                                } else {
-                                    // Short slide towards the chosen tab. The old tab fades out quickly instead of
-                                    // cross-fading with the new one, so two lists of different height never overlap.
-                                    val order = enabledTabs
-                                    val forward = order.indexOf(targetState) >= order.indexOf(initialState)
-                                    val direction = if (forward) 1 else -1
-                                    (slideInHorizontally(androidx.compose.animation.core.tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { width -> direction * width / 8 } +
-                                        fadeIn(androidx.compose.animation.core.tween(200, delayMillis = 60))) togetherWith
-                                        fadeOut(androidx.compose.animation.core.tween(90)) using
-                                        SizeTransform(clip = false)
-                                }
-                            },
-                            label = "library_tab_transition"
-                        ) { tab ->
+                        // Tabs already visited stay composed (hidden at 0x0, so their lists lay out no rows) instead of being
+                        // rebuilt on every switch: composing Songs/Albums from scratch cost 90-150 ms in the first frame.
+                        var visitedTabs by remember { mutableStateOf(setOf(activeTab)) }
+                        LaunchedEffect(activeTab) { if (activeTab !in visitedTabs) visitedTabs = visitedTabs + activeTab }
+                        (visitedTabs + activeTab).forEach { tab ->
+                          key(tab) {
+                            val isActiveTab = tab == activeTab
+                            val tabAlpha by androidx.compose.animation.core.animateFloatAsState(
+                                targetValue = if (isActiveTab) 1f else 0f,
+                                animationSpec = androidx.compose.animation.core.tween(if (disableAnimations) 0 else 150),
+                                label = "library_tab_alpha"
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .layout { measurable, constraints ->
+                                        if (!isActiveTab) {
+                                            layout(0, 0) {}
+                                        } else {
+                                            val placeable = measurable.measure(constraints)
+                                            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                                        }
+                                    }
+                                    .graphicsLayer { alpha = tabAlpha }
+                            ) {
                             when (tab) {
                                 "Songs" -> {
                                     val onDemand = rememberOnDemandSearch(searchQuery, audioFiles)
@@ -915,6 +923,8 @@ fun LibraryScreen(
                                     )
                                 }
                             }
+                            }
+                          }
                         }
                     }
                 }
