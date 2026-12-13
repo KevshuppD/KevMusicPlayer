@@ -315,6 +315,24 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- Canciones para las cartas del Diario: elegir el fragmento y entregar el audio -->
+        <activity
+            android:name=".ui.share.ClipPickerActivity"
+            android:exported="true"
+            android:theme="@style/Theme.KevMusicPlayer"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="com.kevshupp.kevmusicplayer.action.PICK_SONG_CLIP" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- Exportado, pero SongShareProvider solo responde al Diario -->
+        <provider
+            android:name=".data.share.SongShareProvider"
+            android:authorities="${applicationId}.songshare"
+            android:exported="true" />
+
         <service
             android:name=".playback.PlaybackService"
             android:enabled="true"

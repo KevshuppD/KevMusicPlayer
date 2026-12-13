@@ -110,6 +110,11 @@ object DeezerTrackSearch {
     /** `/track/{id}` completo (posición, fecha, colaboradores, id del álbum), en caché 7 días. */
     suspend fun trackDetails(id: Long): JSONObject = getObject("$API/track/$id", cacheTtlMs = ARTIST_CACHE_TTL_MS)
 
+    /** La canción con ese id, o excepción si Deezer no la tiene. */
+    suspend fun track(id: Long): DeezerTrack =
+        parseTracks(JSONArray().put(trackDetails(id)), includeUnavailable = true).firstOrNull()
+            ?: throw java.io.IOException("Deezer no tiene esa canción")
+
     /** `/album/{id}` completo (géneros, fecha de salida), en caché 7 días. */
     suspend fun albumDetails(id: Long): JSONObject = getObject("$API/album/$id", cacheTtlMs = ARTIST_CACHE_TTL_MS)
 
