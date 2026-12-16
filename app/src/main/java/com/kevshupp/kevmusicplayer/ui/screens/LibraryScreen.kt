@@ -123,7 +123,10 @@ fun LibraryScreen(
     viewModel: MediaBrowserViewModel? = null,
     onShuffleClick: ((List<AudioFile>?, AudioFile?) -> Unit)? = null,
     isActive: Boolean = true,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Solo el panel de esta lista, encima de otra pantalla (Inicio) sin cambiar de pestaña. */
+    panelPlaylist: String? = null,
+    onPanelClosed: () -> Unit = {}
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val songsListState = rememberLazyListState()
@@ -166,7 +169,7 @@ fun LibraryScreen(
     val isCompact = libraryLayoutMode == "compact"
 
     var selectedTab by rememberSaveable { mutableStateOf("Songs") }
-    var currentSubView by rememberSaveable(stateSaver = SubViewSaver) { mutableStateOf<SubView?>(null) }
+    var currentSubView by rememberSaveable(stateSaver = SubViewSaver) { mutableStateOf<SubView?>(panelPlaylist?.let { SubView.PlaylistDetail(it) }) }
     var showInsights by remember { mutableStateOf(false) }
 
     var isMultiSelectMode by remember { mutableStateOf(false) }
@@ -182,6 +185,8 @@ fun LibraryScreen(
     val navigateBack: () -> Unit = {
         if (subViewHistory.isNotEmpty()) {
             currentSubView = subViewHistory.removeAt(subViewHistory.size - 1)
+        } else if (panelPlaylist != null) {
+            onPanelClosed()
         } else if (viewModel?.returnToPlayerOnDetailBack?.value == true) {
             // Se abrió desde el reproductor: se vuelve a él, y debajo queda la categoría (Artistas o Álbumes)
             viewModel.returnToPlayerOnDetailBack.value = false
@@ -202,7 +207,7 @@ fun LibraryScreen(
 
     // Intercept system back gestures to exit active subview details, clear search queries, exit multi-select, or return to Home
     // Sin nada abierto, atrás vuelve a Inicio: Biblioteca reemplaza a Inicio en la pila y, si no, la app se cerraba
-    BackHandler(enabled = isActive) {
+    BackHandler(enabled = isActive && panelPlaylist == null) {
         if (isMultiSelectMode) {
             isMultiSelectMode = false
             selectedSongs.clear()
@@ -249,7 +254,7 @@ fun LibraryScreen(
 
     // Solo la Biblioteca visible consume la petición: si la consumía una instancia que salía de pantalla, la
     // nueva restauraba su vista guardada (p. ej. el último álbum abierto) en lugar del artista pedido
-    if (viewModel != null && isActive) {
+    if (viewModel != null && isActive && panelPlaylist == null) {
         // Se aplica durante la composición, no en un LaunchedEffect: el efecto corre después de dibujar el primer
         // cuadro y al abrir Favoritos, Nuevas o Historial desde Inicio se veía la lista de la biblioteca un instante
         run {
@@ -343,7 +348,7 @@ fun LibraryScreen(
     val folders = libraryView.folders
 
     Box(
-        modifier = modifier
+        modifier = if (panelPlaylist != null) modifier else modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
@@ -362,10 +367,102 @@ fun LibraryScreen(
             .asPaddingValues().calculateBottomPadding()
         val bottomBarPadding = (if (player?.currentMediaItem != null) 176.dp else 104.dp) + navBarInset
 
+        // La barra de selección va en la pantalla o, con una lista abierta, dentro de su panel
+        val selectionBar: @Composable BoxScope.(androidx.compose.ui.unit.Dp) -> Unit = { bottom ->
+            // Floating glassmorphic multi-select bar
+            val context = LocalContext.current
+            val disableAnims = com.kevshupp.kevmusicplayer.ui.theme.LocalDisableAnimations.current
+            AnimatedVisibility(
+                visible = isMultiSelectMode,
+                enter = if (disableAnims) EnterTransition.None else (slideInVertically(initialOffsetY = { it }) + fadeIn()),
+                exit = if (disableAnims) ExitTransition.None else (slideOutVertically(targetOffsetY = { it }) + fadeOut()),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = bottom)
+                    .padding(horizontal = 24.dp)
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(60.dp),
+                    shape = RoundedCornerShape(30.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                    shadowElevation = 8.dp
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Cancelar la selección
+                        IconButton(
+                            onClick = {
+                                isMultiSelectMode = false
+                                selectedSongs.clear()
+                            }
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Cancelar selección", tint = MaterialTheme.colorScheme.onSurface)
+                        }
+
+                        Text(
+                            text = if (selectedSongs.size == 1) "1 canción seleccionada" else "${selectedSongs.size} canciones seleccionadas",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        // Menú con lo que se puede hacer con las seleccionadas
+                        Box {
+                            IconButton(onClick = { showSelectionMenu = true }) {
+                                Icon(Icons.Rounded.MoreVert, contentDescription = "Más opciones", tint = MaterialTheme.colorScheme.primary)
+                            }
+                            DropdownMenu(
+                                expanded = showSelectionMenu,
+                                onDismissRequest = { showSelectionMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Agregar a la cola") },
+                                    leadingIcon = { Icon(Icons.Rounded.Queue, contentDescription = null) },
+                                    onClick = {
+                                        showSelectionMenu = false
+                                        selectedSongs.forEach { viewModel?.addToQueue(it) }
+                                        isMultiSelectMode = false
+                                        selectedSongs.clear()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Agregar a una lista") },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null) },
+                                    onClick = {
+                                        showSelectionMenu = false
+                                        if (selectedSongs.isNotEmpty()) songForPlaylist = selectedSongs.first()
+                                    }
+                                )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Eliminar del dispositivo", color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                    onClick = {
+                                        showSelectionMenu = false
+                                        if (selectedSongs.isNotEmpty()) confirmDeleteSelected = true
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            if (currentSubView == null) {
+            if (panelPlaylist == null && (currentSubView == null || currentSubView is SubView.PlaylistDetail)) {
                 // Primary Header
                 if (isCompact) {
                     // Compact Single-Row Header with standard 48.dp buttons
@@ -932,7 +1029,8 @@ fun LibraryScreen(
                         }
                     }
                 }
-            } else {
+            }
+            if (currentSubView != null) {
                 // Sub-View Detail Mode (e.g. Songs inside album/artist/genre/folder)
                 val subView = currentSubView!!
                 val title = when (subView) {
@@ -1043,6 +1141,18 @@ fun LibraryScreen(
                     }
                 }
 
+                var showAddSongsDialog by remember(subView) { mutableStateOf(false) }
+                val isPanel = subView is SubView.PlaylistDetail
+                ListPanel(
+                    enabled = isPanel,
+                    onDismiss = {
+                        if (isMultiSelectMode) {
+                            isMultiSelectMode = false
+                            selectedSongs.clear()
+                        } else navigateBack()
+                    },
+                    overlay = { selectionBar(16.dp) }
+                ) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     val isSmart = subView is SubView.PlaylistDetail && (viewModel?.smartPlaylists?.containsKey(subView.playlistName) == true || subView.playlistName == "Más Escuchadas" || subView.playlistName.startsWith("Recomendaciones"))
                     
@@ -1053,7 +1163,7 @@ fun LibraryScreen(
                             .padding(horizontal = 8.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = { navigateBack() }) {
+                        if (!isPanel) IconButton(onClick = { navigateBack() }) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                 contentDescription = "Back",
@@ -1065,19 +1175,9 @@ fun LibraryScreen(
                         
                         // Actions on top right
                         if (subView is SubView.PlaylistDetail) {
-                            var showAddSongsDialog by remember { mutableStateOf(false) }
                             var showSortMenu by remember { mutableStateOf(false) }
                             
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                if (!isSmart) {
-                                    IconButton(onClick = { showAddSongsDialog = true }) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Add,
-                                            contentDescription = "Add Songs",
-                                            tint = MaterialTheme.colorScheme.onBackground
-                                        )
-                                    }
-                                }
                                 Box {
                                     IconButton(onClick = { showSortMenu = true }) {
                                         Icon(
@@ -1241,8 +1341,11 @@ fun LibraryScreen(
                                 }
                             }
                         }
+                        if (isPanel) IconButton(onClick = { navigateBack() }) {
+                            Icon(Icons.Rounded.Close, contentDescription = getLocalized("Cerrar", "Close"), tint = MaterialTheme.colorScheme.onBackground)
+                        }
                     }
-                    
+
                     // Songs listing under the sub-view
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         SongListView(
@@ -1251,7 +1354,9 @@ fun LibraryScreen(
                             listState = subViewSongsListState,
                             isCompact = isCompact,
                             songStyle = librarySongStyle,
-                            bottomPadding = bottomBarPadding,
+                            bottomPadding = if (isPanel) 16.dp else bottomBarPadding,
+                            // El índice A-Z solo tiene sentido con la lista en orden alfabético
+                            showIndex = !isPanel || playlistSortBy == "Name",
                             onSongClick = { song ->
                                 songForOptionsSheet = song
                                 playlistContextForOptionsSheet = if (subView is SubView.PlaylistDetail) {
@@ -1312,7 +1417,7 @@ fun LibraryScreen(
                                             val currentCover = viewModel?.playlistCovers?.get(subView.playlistName)
                                             Box(
                                                 modifier = Modifier
-                                                    .size(160.dp)
+                                                    .size(COLLECTION_COVER)
                                                     .shadow(8.dp, RoundedCornerShape(24.dp))
                                                     .clip(RoundedCornerShape(24.dp))
                                                     .background(if (currentCover != null) SolidColor(Color.Transparent) else getGradientForString(subView.playlistName))
@@ -1331,6 +1436,8 @@ fun LibraryScreen(
                                                             Icon(Icons.Rounded.Image, contentDescription = null, tint = Color.White, modifier = Modifier.size(48.dp))
                                                         }
                                                     )
+                                                } else if (subSongs.isNotEmpty()) {
+                                                    SongMosaic(subSongs, Modifier.fillMaxSize())
                                                 } else {
                                                     Icon(
                                                         imageVector = if (isSmart) Icons.Rounded.AutoAwesome else Icons.Rounded.Edit,
@@ -1463,8 +1570,8 @@ fun LibraryScreen(
                                         
                                         Spacer(modifier = Modifier.height(16.dp))
                                         
-                                        Text(
-                                            text = if (isSmart) "LISTA INTELIGENTE" else typeLabel.uppercase(),
+                                        if (!isPanel) Text(
+                                            text = typeLabel.uppercase(),
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.primary,
@@ -1475,7 +1582,7 @@ fun LibraryScreen(
                                         
                                         Text(
                                             text = title,
-                                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            style = if (isPanel) MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, fontSize = 20.sp) else MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
                                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
@@ -1498,7 +1605,7 @@ fun LibraryScreen(
                                         
                                         Text(
                                             text = subtitleText,
-                                            fontSize = 13.sp,
+                                            fontSize = if (isPanel) 12.sp else 13.sp,
                                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
                                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                             modifier = Modifier.padding(horizontal = 32.dp)
@@ -1506,45 +1613,18 @@ fun LibraryScreen(
                                         
                                         Spacer(modifier = Modifier.height(16.dp))
                                         
-                                        // Play & Shuffle Row
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                            verticalAlignment = Alignment.CenterVertically
+                                        CollectionActions(
+                                            onPlay = { if (subSongs.isNotEmpty()) onFileClick(subSongs.first(), subSongs) },
+                                            onShuffle = {
+                                                if (subSongs.isNotEmpty()) {
+                                                    if (onShuffleClick != null) onShuffleClick(subSongs, null)
+                                                    else viewModel?.shuffleAll(subSongs, null)?.let { onFileClick(it, subSongs) }
+                                                }
+                                            },
+                                            getLocalized = getLocalized,
                                         ) {
-                                            Button(
-                                                onClick = {
-                                                    if (subSongs.isNotEmpty()) {
-                                                        onFileClick(subSongs.first(), subSongs)
-                                                    }
-                                                },
-                                                shape = RoundedCornerShape(50),
-                                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                                                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
-                                            ) {
-                                                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play")
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                                Text("Reproducir", fontWeight = FontWeight.Bold)
-                                            }
-                                            
-                                            FilledTonalButton(
-                                                onClick = {
-                                                    if (subSongs.isNotEmpty()) {
-                                                        if (onShuffleClick != null) {
-                                                            onShuffleClick(subSongs, null)
-                                                        } else if (viewModel != null) {
-                                                            val started = viewModel.shuffleAll(subSongs, null)
-                                                            if (started != null) {
-                                                                onFileClick(started, subSongs)
-                                                            }
-                                                        }
-                                                    }
-                                                },
-                                                shape = RoundedCornerShape(50),
-                                                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
-                                            ) {
-                                                Icon(Icons.Rounded.Shuffle, contentDescription = "Shuffle")
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                                Text("Aleatorio", fontWeight = FontWeight.Bold)
+                                            if (isPanel && !isSmart) FilledTonalIconButton(onClick = { showAddSongsDialog = true }) {
+                                                Icon(Icons.Rounded.Add, contentDescription = getLocalized("Agregar canciones", "Add songs"))
                                             }
                                         }
                                     }
@@ -1674,11 +1754,12 @@ fun LibraryScreen(
                         ArtistOnlineAlbumDialog(artistOnline, viewModel, { onFileClick(it, subSongs) }, getLocalized)
                     }
                 }
+                }
             }
         }
 
         // Glassmorphic Unified Bottom Navigation & Player Bar
-        BottomNavBar(
+        if (panelPlaylist == null) BottomNavBar(
             // Un artista, álbum o lista abierto desde el buscador sigue siendo "Buscar" para quien lo usa
             currentScreen = if (currentSubView != null && viewModel?.returnToSearchOnDetailBack?.value == true) "search" else "library",
             player = player,
@@ -1702,94 +1783,7 @@ fun LibraryScreen(
 
         // Settings are now handled by full screen SettingsScreen
 
-        // Floating glassmorphic multi-select bar
-        val context = LocalContext.current
-        val disableAnims = com.kevshupp.kevmusicplayer.ui.theme.LocalDisableAnimations.current
-        AnimatedVisibility(
-            visible = isMultiSelectMode,
-            enter = if (disableAnims) EnterTransition.None else (slideInVertically(initialOffsetY = { it }) + fadeIn()),
-            exit = if (disableAnims) ExitTransition.None else (slideOutVertically(targetOffsetY = { it }) + fadeOut()),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = if (player?.currentMediaItem != null) 172.dp else 92.dp)
-                .padding(horizontal = 24.dp)
-        ) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(60.dp),
-                shape = RoundedCornerShape(30.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                shadowElevation = 8.dp
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Cancelar la selección
-                    IconButton(
-                        onClick = {
-                            isMultiSelectMode = false
-                            selectedSongs.clear()
-                        }
-                    ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Cancelar selección", tint = MaterialTheme.colorScheme.onSurface)
-                    }
-
-                    Text(
-                        text = if (selectedSongs.size == 1) "1 canción seleccionada" else "${selectedSongs.size} canciones seleccionadas",
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    // Menú con lo que se puede hacer con las seleccionadas
-                    Box {
-                        IconButton(onClick = { showSelectionMenu = true }) {
-                            Icon(Icons.Rounded.MoreVert, contentDescription = "Más opciones", tint = MaterialTheme.colorScheme.primary)
-                        }
-                        DropdownMenu(
-                            expanded = showSelectionMenu,
-                            onDismissRequest = { showSelectionMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Agregar a la cola") },
-                                leadingIcon = { Icon(Icons.Rounded.Queue, contentDescription = null) },
-                                onClick = {
-                                    showSelectionMenu = false
-                                    selectedSongs.forEach { viewModel?.addToQueue(it) }
-                                    isMultiSelectMode = false
-                                    selectedSongs.clear()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Agregar a una lista") },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null) },
-                                onClick = {
-                                    showSelectionMenu = false
-                                    if (selectedSongs.isNotEmpty()) songForPlaylist = selectedSongs.first()
-                                }
-                            )
-                            HorizontalDivider()
-                            DropdownMenuItem(
-                                text = { Text("Eliminar del dispositivo", color = MaterialTheme.colorScheme.error) },
-                                leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                                onClick = {
-                                    showSelectionMenu = false
-                                    if (selectedSongs.isNotEmpty()) confirmDeleteSelected = true
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        if (currentSubView !is SubView.PlaylistDetail) selectionBar(if (player?.currentMediaItem != null) 172.dp else 92.dp)
     }
 
     if (confirmDeleteSelected) {
@@ -2225,7 +2219,7 @@ fun LibraryScreen(
     MusicInsightsScreen(
         visible = showInsights,
         onDismiss = { showInsights = false },
-        audioFiles = if (showInsights) viewModel?.audioFilesWithStats ?: audioFiles else audioFiles,
+        audioFiles = if (showInsights) viewModel?.listenedSongs ?: audioFiles else audioFiles,
         getLocalized = getLocalized,
         onResetStats = viewModel?.let { vm -> { vm.resetPlayStats() } },
         onPlaySongs = { songs, startIndex ->
@@ -2377,4 +2371,25 @@ private fun computeLibraryView(
                 genres = result.groupBy { it.genre },
                 folders = result.groupBy { it.folderName }
             )
+}
+
+/** Las listas propias se abren en el mismo panel flotante que las de Deezer; lo demás, a pantalla completa. */
+@Composable
+private fun ListPanel(enabled: Boolean, onDismiss: () -> Unit, overlay: @Composable BoxScope.() -> Unit, content: @Composable () -> Unit) {
+    if (!enabled) return content()
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.background,
+            modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.9f)
+        ) {
+            Box {
+                content()
+                overlay()
+            }
+        }
+    }
 }

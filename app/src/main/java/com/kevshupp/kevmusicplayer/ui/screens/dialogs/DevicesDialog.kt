@@ -2,7 +2,11 @@ package com.kevshupp.kevmusicplayer.ui.screens.dialogs
 
 import android.content.Context
 import android.media.AudioManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
@@ -33,6 +37,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.kevshupp.kevmusicplayer.data.AudioFile
 import com.kevshupp.kevmusicplayer.data.AudioOutputs
 import com.kevshupp.kevmusicplayer.data.cast.CastController
@@ -54,8 +61,13 @@ fun DevicesDialog(
     queue: () -> Pair<List<AudioFile>, Long>,
     onCastStarted: () -> Unit,
     onOpenTogether: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    /** La hoja sale del lado donde está el botón: arriba desde Inicio, abajo desde el reproductor. */
+    fromTop: Boolean = false
 ) {
+    // Desde arriba, al cerrar primero sube y luego se quita
+    val shown = remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
+    val close: () -> Unit = { if (fromTop) shown.targetState = false else onDismiss() }
     val context = LocalContext.current
     val es = remember { context.resources.configuration.locales[0].language == "es" }
     fun t(a: String, b: String) = if (es) a else b
@@ -82,12 +94,7 @@ fun DevicesDialog(
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
-    ) {
+    val content: @Composable () -> Unit = {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .focusRequester(focus).focusable().onPreviewKeyEvent { event ->
@@ -96,7 +103,8 @@ fun DevicesDialog(
                     if (event.type == KeyEventType.KeyDown) CastController.adjustVolume(up)
                     true
                 }
-                .padding(horizontal = 20.dp).padding(bottom = 20.dp).navigationBarsPadding(),
+                .padding(horizontal = 20.dp).padding(bottom = 20.dp)
+                .then(if (fromTop) Modifier else Modifier.navigationBarsPadding()),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             // Lo que suena ahora
@@ -145,7 +153,7 @@ fun DevicesDialog(
                 if (outputs.isEmpty()) {
                     DeviceRow(Icons.Rounded.PhoneAndroid, t("Este teléfono", "This phone"), null, onPhone) {
                         bringHere(casting, pc?.pc)
-                        onDismiss()
+                        close()
                     }
                 }
                 outputs.forEach { out ->
@@ -157,7 +165,7 @@ fun DevicesDialog(
                     ) {
                         AudioOutputs.select(out.id)
                         bringHere(casting, pc?.pc)
-                        onDismiss()
+                        close()
                     }
                 }
             }
@@ -181,7 +189,7 @@ fun DevicesDialog(
                             if (casting) CastController.disconnect()
                             RemoteControlServer.handoffRequests.tryEmit(name)
                         }
-                        onDismiss()
+                        close()
                     }
                 }
                 if (castEnabled) tvs.forEach { tv ->
@@ -267,6 +275,44 @@ fun DevicesDialog(
             }
         }
     }
+
+    if (!fromTop) {
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+        ) { content() }
+    } else {
+        LaunchedEffect(shown.isIdle, shown.currentState) { if (shown.isIdle && !shown.currentState && !shown.targetState) onDismiss() }
+        Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { close() } }) {
+                AnimatedVisibility(shown, enter = slideInVertically { -it }, exit = slideOutVertically { -it }) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shape = RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp),
+                        // Los toques dentro de la hoja no la cierran
+                        modifier = Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } }
+                    ) {
+                        Box(Modifier.statusBarsPadding().padding(top = 16.dp)) { content() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** La cola desde la canción actual y su posición, para enviarla a una TV. Vacía si no hay nada cargado. */
+internal fun castQueue(context: Context, player: androidx.media3.common.Player?, library: Map<String, AudioFile>?): Pair<List<AudioFile>, Long> {
+    if (player == null) return emptyList<AudioFile>() to 0L
+    val start = player.currentMediaItemIndex.coerceAtLeast(0)
+    val songs = (start until player.mediaItemCount).mapNotNull { i ->
+        val mediaId = player.getMediaItemAt(i).mediaId
+        // Las bajo demanda (id negativo) también se envían: DlnaSession las descarga al llegarles el turno
+        library?.get(mediaId)?.takeIf { it.id > 0 }
+            ?: mediaId.toLongOrNull()?.let { com.kevshupp.kevmusicplayer.data.telegram.OnDemandTracks.audioFileFor(context, it) }
+    }
+    return songs to player.currentPosition
 }
 
 /** Devuelve la música al teléfono si sonaba en una TV o en un PC. */

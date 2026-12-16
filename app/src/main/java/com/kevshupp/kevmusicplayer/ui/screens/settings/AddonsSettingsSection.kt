@@ -42,6 +42,9 @@ fun AddonsSettingsSection(
     context: android.content.Context,
     getLocalized: (String, String) -> String
 ) {
+    MusicAlarmCard(context, viewModel.playlists.keys.toList(), getLocalized)
+    Spacer(modifier = Modifier.height(4.dp))
+
     var showTelegram by remember { mutableStateOf(false) }
     OnDemandSettingsCard(context, getLocalized) { showTelegram = true }
     if (showTelegram) {

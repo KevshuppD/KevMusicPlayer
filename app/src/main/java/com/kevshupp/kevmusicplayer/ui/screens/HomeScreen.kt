@@ -85,7 +85,7 @@ fun HomeScreen(
     // 1. Recently Played
     val recentlyPlayed by remember(audioFiles) {
         derivedStateOf {
-            (viewModel?.audioFilesWithStats ?: audioFiles).filter { it.lastPlayed > 0L }
+            (viewModel?.listenedSongs ?: audioFiles).filter { it.lastPlayed > 0L }
                 .sortedByDescending { it.lastPlayed }
                 .take(10)
         }
@@ -94,7 +94,7 @@ fun HomeScreen(
     // 2. Most Played
     val mostPlayed by remember(audioFiles) {
         derivedStateOf {
-            (viewModel?.audioFilesWithStats ?: audioFiles).filter { it.playCount > 0 }
+            (viewModel?.listenedSongs ?: audioFiles).filter { it.playCount > 0 }
                 .sortedByDescending { it.playCount }
                 .take(10)
         }
@@ -211,6 +211,8 @@ fun HomeScreen(
                             )
                         }
                     }
+
+                    HomeDevicesButton(player, viewModel)
 
                     val telegramEnabled by com.kevshupp.kevmusicplayer.data.telegram.TelegramMusicClient.enabled.collectAsState()
                     LaunchedEffect(Unit) { com.kevshupp.kevmusicplayer.data.telegram.TelegramMusicClient.loadEnabled(context) }
@@ -369,12 +371,7 @@ fun HomeScreen(
                                     if (!favExists) {
                                         viewModel.createPlaylist("Favoritos")
                                     }
-                                    viewModel.requestedTab.value = "Playlists"
-                                    viewModel.requestedSubViewType.value = "Playlist"
-                                    viewModel.requestedSubViewName.value = "Favoritos"
-                                    viewModel.returnToHomeScreenOnDetailBack.value = true
-                                    viewModel.returnToPlayerOnDetailBack.value = false
-                                    onNavigateToLibrary()
+                                    viewModel.homePlaylist.value = "Favoritos"
                                 }
                             },
                             modifier = Modifier.weight(1f)
@@ -432,12 +429,20 @@ fun HomeScreen(
                     onItemClick = { song -> onFileClick(song, recentlyPlayed) }
                 )
 
+                HomeNewReleases(viewModel, audioFiles, isEs, onFileClick = { onFileClick(it, listOf(it)) })
+
+                HomeCharts(viewModel, audioFiles, isEs, onFileClick = { onFileClick(it, listOf(it)) })
+
                 // Últimos videos creados: solo aparece si hay alguno
                 HomeClipsSection(isEs = isEs)
 
                 // Mezclas automáticas y listas inteligentes, con portada de las carátulas de sus canciones
                 val smartLists = viewModel?.smartPlaylists?.filterValues { it.isNotEmpty() }.orEmpty()
-                if (homeMixes.isNotEmpty() || smartLists.isNotEmpty()) {
+                val discovery = rememberWeeklyDiscovery(viewModel, audioFiles)
+                // Fuera de la fila: el diálogo no debe cerrarse si la tarjeta sale de pantalla
+                val discoveryState = remember { ArtistOnlineState(com.kevshupp.kevmusicplayer.data.telegram.LibraryMatcher(emptyList())) }
+                ArtistOnlineAlbumDialog(discoveryState, viewModel, { onFileClick(it, listOf(it)) }) { es, en -> if (isEs) es else en }
+                if (homeMixes.isNotEmpty() || smartLists.isNotEmpty() || discovery.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(24.dp))
                     Text(
                         text = if (isEs) "Hecho para ti" else "Made for you",
@@ -452,6 +457,25 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp)
                     ) {
+                        if (discovery.isNotEmpty()) item(key = "discovery") {
+                            val preview = remember(discovery) { discovery.map { com.kevshupp.kevmusicplayer.data.telegram.OnDemandTracks.toAudioFile(it) } }
+                            val matcher = rememberLibraryMatcher(audioFiles)
+                            HomeMixCard(
+                                title = if (isEs) "Descubrimiento" else "Discover Weekly",
+                                subtitle = if (isEs) "Nuevo cada lunes" else "New every Monday",
+                                songs = preview,
+                                smart = false,
+                                onClick = {
+                                    discoveryState.matcher = matcher
+                                    discoveryState.fixedTracks = discovery
+                                    discoveryState.openAlbum = com.kevshupp.kevmusicplayer.data.telegram.DeezerAlbum(
+                                        0, if (isEs) "Descubrimiento semanal" else "Discover Weekly",
+                                        if (isEs) "Nuevo cada lunes" else "New every Monday",
+                                        discovery.first().coverSmall, discovery.size, "discovery"
+                                    )
+                                }
+                            )
+                        }
                         items(homeMixes, key = { "mix_" + it.id }) { mix ->
                             HomeMixCard(
                                 title = if (isEs) mix.titleEs else mix.titleEn,
@@ -470,12 +494,7 @@ fun HomeScreen(
                                 smart = true,
                                 onClick = {
                                     if (viewModel != null) {
-                                        viewModel.requestedTab.value = "Playlists"
-                                        viewModel.requestedSubViewType.value = "Playlist"
-                                        viewModel.requestedSubViewName.value = name
-                                        viewModel.returnToHomeScreenOnDetailBack.value = true
-                                        viewModel.returnToPlayerOnDetailBack.value = false
-                                        onNavigateToLibrary()
+                                        viewModel.homePlaylist.value = name
                                     }
                                 }
                             )
@@ -529,7 +548,7 @@ fun HomeScreen(
     MusicInsightsScreen(
         visible = showInsights,
         onDismiss = { showInsights = false },
-        audioFiles = if (showInsights) viewModel?.audioFilesWithStats ?: audioFiles else audioFiles,
+        audioFiles = if (showInsights) viewModel?.listenedSongs ?: audioFiles else audioFiles,
         getLocalized = getLocalized,
         onResetStats = viewModel?.let { vm -> { vm.resetPlayStats() } },
         onPlaySongs = { songs, startIndex ->
@@ -865,4 +884,193 @@ private fun HomeMixCard(title: String, subtitle: String, songs: List<AudioFile>,
             Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
+}
+
+/**
+ * Botón de Dispositivos junto a los de arriba: solo aparece cuando hay una TV (Chromecast o DLNA) o un PC a mano,
+ * para elegirlo sin entrar en una canción. Busca únicamente mientras Inicio está a la vista.
+ */
+@Composable
+private fun HomeDevicesButton(
+    player: androidx.media3.common.Player?,
+    viewModel: com.kevshupp.kevmusicplayer.playback.MediaBrowserViewModel?
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val cast by com.kevshupp.kevmusicplayer.data.cast.CastController.state.collectAsState()
+    val tvs by com.kevshupp.kevmusicplayer.data.cast.CastController.devices.collectAsState()
+    val pcs by com.kevshupp.kevmusicplayer.data.remote.RemoteControlServer.handoffTargets.collectAsState()
+    val castEnabled by remember { com.kevshupp.kevmusicplayer.data.cast.CastController.enabled(context) }.collectAsState()
+    val togetherEnabled by remember { com.kevshupp.kevmusicplayer.data.together.TogetherController.enabled(context) }.collectAsState()
+    var showDevices by remember { mutableStateOf(false) }
+    var showTogether by remember { mutableStateOf(false) }
+
+    androidx.lifecycle.compose.LifecycleResumeEffect(castEnabled) {
+        if (castEnabled) com.kevshupp.kevmusicplayer.data.cast.CastController.startDiscovery(context, passive = true)
+        onPauseOrDispose {
+            if (castEnabled) com.kevshupp.kevmusicplayer.data.cast.CastController.stopDiscovery(passive = true)
+        }
+    }
+
+    val casting = cast.device != null
+    if (casting || pcs.isNotEmpty() || (castEnabled && tvs.isNotEmpty())) IconButton(
+        onClick = { showDevices = true },
+        colors = IconButtonDefaults.iconButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        ),
+        modifier = Modifier.size(48.dp)
+    ) {
+        Icon(
+            imageVector = if (casting) Icons.Rounded.CastConnected else Icons.Rounded.Devices,
+            contentDescription = "Dispositivos",
+            tint = if (casting) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
+        )
+    }
+
+    if (showDevices) com.kevshupp.kevmusicplayer.ui.screens.dialogs.DevicesDialog(
+        castEnabled = castEnabled,
+        togetherVisible = togetherEnabled,
+        queue = { com.kevshupp.kevmusicplayer.ui.screens.dialogs.castQueue(context, player, viewModel?.audioFileMap) },
+        onCastStarted = { player?.pause() },
+        onOpenTogether = { showDevices = false; showTogether = true },
+        onDismiss = { showDevices = false },
+        fromTop = true
+    )
+    if (showTogether) com.kevshupp.kevmusicplayer.ui.screens.dialogs.TogetherDialog(onDismiss = { showTogether = false })
+}
+
+/** "Novedades de tus artistas": solo con el modo bajo demanda listo, para poder escucharlas al momento. */
+@Composable
+private fun HomeNewReleases(
+    viewModel: com.kevshupp.kevmusicplayer.playback.MediaBrowserViewModel?,
+    audioFiles: List<com.kevshupp.kevmusicplayer.data.AudioFile>,
+    isEs: Boolean,
+    onFileClick: (com.kevshupp.kevmusicplayer.data.AudioFile) -> Unit
+) {
+    if (!rememberOnDemandReady(audioFiles.size)) return
+    // Los artistas se calculan una vez al cargar la biblioteca, no en cada reproducción
+    val artists = remember(audioFiles.size) {
+        com.kevshupp.kevmusicplayer.data.NewReleases.topArtists(viewModel?.audioFilesWithStats ?: audioFiles)
+    }
+    val releases by produceState(HomeOnlineMemory.releases, artists) {
+        value = com.kevshupp.kevmusicplayer.data.NewReleases.fetch(artists).also { HomeOnlineMemory.releases = it }
+    }
+    if (releases.isEmpty()) return
+    val matcher = rememberLibraryMatcher(audioFiles)
+    val state = remember { ArtistOnlineState(matcher) }
+    SideEffect { state.matcher = matcher }
+
+    Spacer(modifier = Modifier.height(24.dp))
+    Text(
+        text = if (isEs) "Novedades de tus artistas" else "New from your artists",
+        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
+        color = MaterialTheme.colorScheme.onBackground,
+        modifier = Modifier.padding(horizontal = 20.dp)
+    )
+    Spacer(modifier = Modifier.height(12.dp))
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 20.dp)) {
+        items(releases, key = { it.id }) { album ->
+            Column(Modifier.width(130.dp).clickable { state.openAlbum = album }) {
+                coil.compose.AsyncImage(
+                    model = album.cover,
+                    contentDescription = album.title,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.size(130.dp).clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(album.title, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onBackground)
+                Text(album.artist, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f))
+            }
+        }
+    }
+    ArtistOnlineAlbumDialog(state, viewModel, onFileClick) { es, en -> if (isEs) es else en }
+}
+
+/** La lista de la semana; vacía sin modo bajo demanda o mientras se genera. */
+@Composable
+private fun rememberWeeklyDiscovery(
+    viewModel: com.kevshupp.kevmusicplayer.playback.MediaBrowserViewModel?,
+    audioFiles: List<com.kevshupp.kevmusicplayer.data.AudioFile>
+): List<com.kevshupp.kevmusicplayer.data.telegram.DeezerTrack> {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val ready = rememberOnDemandReady(audioFiles.size)
+    val tracks by produceState(HomeOnlineMemory.discovery, ready, audioFiles.size) {
+        if (!ready || audioFiles.isEmpty()) return@produceState
+        val songs = (viewModel?.audioFilesWithStats ?: audioFiles).toList()
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            com.kevshupp.kevmusicplayer.data.WeeklyDiscovery.load(context, songs).also { list ->
+                // La carátula de una canción bajo demanda sale de sus datos guardados
+                list.forEach { com.kevshupp.kevmusicplayer.data.telegram.OnDemandTracks.register(context, it) }
+            }
+        }
+        HomeOnlineMemory.discovery = value
+    }
+    return if (ready) tracks else emptyList()
+}
+
+/** Rankings de Deezer (país, mundo, Corea...), para escucharlos bajo demanda. */
+@Composable
+private fun HomeCharts(
+    viewModel: com.kevshupp.kevmusicplayer.playback.MediaBrowserViewModel?,
+    audioFiles: List<com.kevshupp.kevmusicplayer.data.AudioFile>,
+    isEs: Boolean,
+    onFileClick: (com.kevshupp.kevmusicplayer.data.AudioFile) -> Unit
+) {
+    val ready = rememberOnDemandReady(audioFiles.size)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val country by remember { com.kevshupp.kevmusicplayer.data.Charts.choice(context) }.collectAsState()
+    val charts by produceState(HomeOnlineMemory.charts, ready, country, audioFiles.size) {
+        if (!ready || audioFiles.isEmpty()) return@produceState
+        // Una vez al día (o al cambiar de país): ni siquiera se vuelve a calcular cuáles tocan
+        val today = java.time.LocalDate.now().toString() + "|" + country
+        if (HomeOnlineMemory.chartsKey == today && HomeOnlineMemory.charts.isNotEmpty()) {
+            value = HomeOnlineMemory.charts
+            return@produceState
+        }
+        val songs = (viewModel?.audioFilesWithStats ?: audioFiles).toList()
+        val loaded = com.kevshupp.kevmusicplayer.data.telegram.DeezerTrackSearch.charts(com.kevshupp.kevmusicplayer.data.Charts.ids(context, songs))
+        // Sin red se queda lo que ya había
+        if (loaded.isNotEmpty()) {
+            HomeOnlineMemory.charts = loaded
+            HomeOnlineMemory.chartsKey = today
+            value = loaded
+        }
+    }
+    if (!ready || charts.isEmpty()) return
+    val matcher = rememberLibraryMatcher(audioFiles)
+    val state = remember { ArtistOnlineState(matcher) }
+    SideEffect { state.matcher = matcher }
+
+    Spacer(modifier = Modifier.height(24.dp))
+    Text(
+        text = "Rankings",
+        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
+        color = MaterialTheme.colorScheme.onBackground,
+        modifier = Modifier.padding(horizontal = 20.dp)
+    )
+    Spacer(modifier = Modifier.height(12.dp))
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 20.dp)) {
+        items(charts, key = { it.id }) { chart ->
+            Column(Modifier.width(130.dp).clickable { state.openAlbum = chart }) {
+                coil.compose.AsyncImage(
+                    model = chart.cover,
+                    contentDescription = chart.title,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.size(130.dp).clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(chart.title, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onBackground)
+            }
+        }
+    }
+    ArtistOnlineAlbumDialog(state, viewModel, onFileClick) { es, en -> if (isEs) es else en }
+}
+
+/** Lo último que cargaron las filas en línea: al volver a Inicio salen al momento en vez de parpadear. */
+private object HomeOnlineMemory {
+    var releases = emptyList<com.kevshupp.kevmusicplayer.data.telegram.DeezerAlbum>()
+    var charts = emptyList<com.kevshupp.kevmusicplayer.data.telegram.DeezerAlbum>()
+    var discovery = emptyList<com.kevshupp.kevmusicplayer.data.telegram.DeezerTrack>()
+    var chartsKey = ""
 }

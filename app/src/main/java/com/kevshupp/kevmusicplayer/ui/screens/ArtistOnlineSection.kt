@@ -1,5 +1,6 @@
 package com.kevshupp.kevmusicplayer.ui.screens
 
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -45,10 +46,13 @@ import com.kevshupp.kevmusicplayer.playback.MediaBrowserViewModel
 class ArtistOnlineState(matcher: LibraryMatcher) {
     var topTracks by mutableStateOf<List<DeezerTrack>>(emptyList())
     var albums by mutableStateOf<List<DeezerAlbum>>(emptyList())
+    var playlists by mutableStateOf<List<DeezerAlbum>>(emptyList())
     var loading by mutableStateOf(false)
     /** Se actualiza al cambiar la biblioteca (descargas, borrados) sin cerrar el álbum abierto. */
     var matcher by mutableStateOf(matcher)
     var openAlbum by mutableStateOf<DeezerAlbum?>(null)
+    /** Canciones de una lista que no está en Deezer (Descubrimiento). */
+    var fixedTracks: List<DeezerTrack> = emptyList()
     var showAllTop by mutableStateOf(false)
     /** Tipo elegido en la pestaña Discografía (`album`, `ep`, `single`, `compile`), null = todos. */
     var discoFilter by mutableStateOf<String?>(null)
@@ -81,6 +85,7 @@ fun rememberArtistOnline(artistName: String?, librarySongs: List<AudioFile>): Ar
                 state.topTracks = DeezerTrackSearch.artistTopTracks(artist.id, 10, cached = true)
                 state.albums = DeezerTrackSearch.artistAlbums(artist.id, artist.name, cached = true)
                     .distinctBy { LibraryMatcher.normalizeTitle(it.title) + "|" + it.recordType }
+                state.playlists = runCatching { DeezerTrackSearch.artistPlaylists(artist.id, artist.name) }.getOrDefault(emptyList())
             }
         } catch (e: Exception) {
             // Sin red y sin caché: solo se ve lo local
@@ -186,6 +191,20 @@ fun LazyListScope.artistOnlineSection(
                 }
             }
         }
+        if (state.playlists.isNotEmpty()) {
+            item(key = "artist_online_playlists") {
+                OnlineSectionTitle(getLocalized("Listas de Deezer", "Deezer playlists"))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
+                ) {
+                    items(state.playlists, key = { it.id }) { list ->
+                        OnlineAlbumCard(list, state, Modifier.width(120.dp), getLocalized)
+                    }
+                }
+            }
+        }
         if (state.albums.isNotEmpty()) {
             item(key = "artist_online_albums") {
                 Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -241,7 +260,7 @@ fun LazyListScope.artistOnlineSection(
 /** Portada cuadrada, título y "año · tipo · Tienes N"; abre [ArtistOnlineAlbumDialog]. */
 @Composable
 private fun OnlineAlbumCard(album: DeezerAlbum, state: ArtistOnlineState, modifier: Modifier, getLocalized: (String, String) -> String) {
-    val owned = remember(album, state.matcher) { state.matcher.albumSongCount(album) }
+    val owned = remember(album, state.matcher) { if (album.recordType == "playlist") 0 else state.matcher.albumSongCount(album) }
     Column(modifier.clickable { state.openAlbum = album }) {
         SubcomposeAsyncImage(
             model = album.cover,
@@ -265,7 +284,7 @@ private fun OnlineAlbumCard(album: DeezerAlbum, state: ArtistOnlineState, modifi
         Text(
             listOfNotNull(
                 album.year.ifBlank { null },
-                recordTypeLabel(album.recordType, getLocalized),
+                if (album.recordType == "playlist") "Playlist" else recordTypeLabel(album.recordType, getLocalized),
                 if (owned > 0) getLocalized("Tienes $owned", "You have $owned") else null
             ).joinToString(" · "),
             fontSize = 10.sp,
@@ -297,7 +316,14 @@ fun ArtistOnlineAlbumDialog(
     val context = LocalContext.current
     var tracks by remember(album) { mutableStateOf<List<DeezerTrack>?>(null) }
     LaunchedEffect(album) {
-        tracks = try { DeezerTrackSearch.albumTracks(album, cached = true) } catch (e: Exception) { emptyList() }
+        tracks = if (album.recordType == "discovery") state.fixedTracks
+            else try { DeezerTrackSearch.albumTracks(album, cached = true) } catch (e: Exception) { emptyList() }
+    }
+    val isList = album.recordType == "discovery" || album.recordType == "chart" || album.recordType == "playlist"
+    fun playFrom(index: Int) {
+        val queue = tracks.orEmpty().map { state.matcher.findTrack(it) ?: OnDemandTracks.register(context, it) }
+        queue.getOrNull(index)?.let { viewModel?.playFile(it, queue) }
+        Unit
     }
     Dialog(onDismissRequest = { state.openAlbum = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
@@ -305,34 +331,18 @@ fun ArtistOnlineAlbumDialog(
             color = MaterialTheme.colorScheme.background,
             modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.9f)
         ) {
-            Column(Modifier.fillMaxSize().padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SubcomposeAsyncImage(
-                        model = album.cover,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(72.dp).clip(RoundedCornerShape(16.dp))
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(album.title, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onBackground)
-                        Text(
-                            listOfNotNull(album.artist, album.year.ifBlank { null }).joinToString(" · "),
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-                        )
-                    }
+            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                     IconButton(onClick = { state.openAlbum = null }) {
                         Icon(Icons.Rounded.Close, contentDescription = getLocalized("Cerrar", "Close"), tint = MaterialTheme.colorScheme.onBackground)
                     }
                 }
-                Spacer(Modifier.height(12.dp))
                 val list = tracks
                 if (list == null) {
                     Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 } else if (list.isEmpty()) {
                     Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                        Text(getLocalized("No se pudo cargar el álbum", "Couldn't load the album"), color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f))
+                        Text(getLocalized("No se pudieron cargar las canciones", "Couldn't load the songs"), color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f))
                     }
                 } else {
                     val missing = remember(list, state.matcher) { list.filter { state.matcher.findTrack(it) == null } }
@@ -348,57 +358,86 @@ fun ArtistOnlineAlbumDialog(
                         OnDemandTracks.localIdFor(context, t.id) == null &&
                             downloadStatuses[t.id] !is com.kevshupp.kevmusicplayer.data.telegram.DownloadStatus.Done
                     }
-                    Text(
-                        getLocalized("Descargadas $have de ${list.size}", "Downloaded $have of ${list.size}"),
-                        fontSize = 12.sp,
-                        color = if (have == list.size) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(
-                            onClick = {
-                                list.forEach { t ->
-                                    val local = state.matcher.findTrack(t)
-                                    if (local != null) viewModel?.addToQueue(local) else viewModel?.queueOnDemand(t, false)
-                                }
-                                android.widget.Toast.makeText(context, getLocalized("Álbum añadido a la cola", "Album added to queue"), android.widget.Toast.LENGTH_SHORT).show()
-                            },
-                            shape = RoundedCornerShape(50)
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(getLocalized("A la cola", "Queue all"), fontWeight = FontWeight.Bold)
-                        }
-                        Button(
-                            onClick = {
-                                toDownload.forEach { OnDemandTracks.saveToLibrary(context, it) }
-                                android.widget.Toast.makeText(
-                                    context,
-                                    getLocalized("Descargando ${toDownload.size} canciones", "Downloading ${toDownload.size} songs"),
-                                    android.widget.Toast.LENGTH_SHORT
-                                ).show()
-                            },
-                            enabled = toDownload.isNotEmpty(),
-                            shape = RoundedCornerShape(50)
-                        ) {
-                            Icon(if (have == list.size) Icons.Rounded.DownloadDone else Icons.Rounded.Download, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                when {
-                                    have == list.size -> getLocalized("Descargado", "Downloaded")
-                                    toDownload.isEmpty() -> getLocalized("Descargando…", "Downloading…")
-                                    toDownload.all { downloadStatuses[it.id] is com.kevshupp.kevmusicplayer.data.telegram.DownloadStatus.Failed } ->
-                                        getLocalized("Reintentar (${toDownload.size})", "Retry (${toDownload.size})")
-                                    else -> getLocalized("Descargar (${toDownload.size})", "Download (${toDownload.size})")
-                                },
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
                     LazyColumn(Modifier.weight(1f)) {
-                        items(list, key = { it.id }) { track ->
-                            OnlineTrackRow(track, state.matcher, viewModel, onPlayLocal, getLocalized)
+                        item {
+                            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                                val cover = Modifier.size(COLLECTION_COVER).clip(RoundedCornerShape(24.dp))
+                                if (album.recordType == "discovery") {
+                                    // Sin portada propia: mosaico con las cuatro primeras
+                                    Column(cover) {
+                                        list.take(4).chunked(2).forEach { pair ->
+                                            Row(Modifier.weight(1f)) {
+                                                pair.forEach { t ->
+                                                    SubcomposeAsyncImage(model = t.coverXl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).fillMaxHeight())
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else SubcomposeAsyncImage(
+                                    // Las listas solo traen la miniatura: la misma imagen en grande
+                                    model = album.cover.replace(Regex("/\\d+x\\d+-"), "/600x600-"),
+                                    contentDescription = null, contentScale = ContentScale.Crop, modifier = cover
+                                )
+                                Spacer(Modifier.height(14.dp))
+                                Text(album.title, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = MaterialTheme.colorScheme.onBackground)
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    listOfNotNull(
+                                        album.artist, album.year.ifBlank { null },
+                                        getLocalized("$have de ${list.size} descargadas", "$have of ${list.size} downloaded")
+                                    ).joinToString(" · "),
+                                    fontSize = 12.sp,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                CollectionActions(
+                                    onPlay = { playFrom(0) },
+                                    onShuffle = {
+                                        val queue = list.map { state.matcher.findTrack(it) ?: OnDemandTracks.register(context, it) }
+                                        viewModel?.shuffleAll(queue, null)?.let { viewModel.playFile(it, queue) }
+                                    },
+                                    getLocalized = getLocalized
+                                ) {
+                                    FilledTonalIconButton(onClick = {
+                                        list.forEach { t ->
+                                            val local = state.matcher.findTrack(t)
+                                            if (local != null) viewModel?.addToQueue(local) else viewModel?.queueOnDemand(t, false)
+                                        }
+                                        android.widget.Toast.makeText(context, getLocalized("Añadidas a la cola", "Added to queue"), android.widget.Toast.LENGTH_SHORT).show()
+                                    }) {
+                                        Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = getLocalized("A la cola", "Queue all"))
+                                    }
+                                    FilledTonalIconButton(
+                                        onClick = {
+                                            toDownload.forEach { OnDemandTracks.saveToLibrary(context, it) }
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                getLocalized("Descargando ${toDownload.size} canciones", "Downloading ${toDownload.size} songs"),
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        },
+                                        enabled = toDownload.isNotEmpty()
+                                    ) {
+                                        Icon(
+                                            if (have == list.size) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                                            contentDescription = getLocalized("Descargar ${toDownload.size}", "Download ${toDownload.size}")
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(10.dp))
+                            }
+                        }
+                        itemsIndexed(list, key = { _, t -> t.id }) { index, track ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (album.recordType == "chart") Text(
+                                    "${index + 1}", fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(30.dp)
+                                )
+                                Box(Modifier.weight(1f)) {
+                                    OnlineTrackRow(track, state.matcher, viewModel, onPlayLocal, getLocalized, if (isList) ({ playFrom(index) }) else null)
+                                }
+                            }
                         }
                     }
                 }
@@ -424,7 +463,8 @@ private fun OnlineTrackRow(
     matcher: LibraryMatcher,
     viewModel: MediaBrowserViewModel?,
     onPlayLocal: (AudioFile) -> Unit,
-    getLocalized: (String, String) -> String
+    getLocalized: (String, String) -> String,
+    onPlay: (() -> Unit)? = null
 ) {
     val local = remember(track, matcher) { matcher.findTrack(track) }
     if (local == null) {
@@ -434,7 +474,7 @@ private fun OnlineTrackRow(
             track = track,
             status = statuses[track.id],
             getLocalized = getLocalized,
-            onPlay = { viewModel?.playOnDemand(track) },
+            onPlay = onPlay ?: { viewModel?.playOnDemand(track); Unit },
             onQueue = { next ->
                 viewModel?.queueOnDemand(track, next)
                 android.widget.Toast.makeText(
@@ -453,7 +493,7 @@ private fun OnlineTrackRow(
             .padding(vertical = 3.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f))
-            .clickable { onPlayLocal(local) }
+            .clickable { if (onPlay != null) onPlay() else onPlayLocal(local) }
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

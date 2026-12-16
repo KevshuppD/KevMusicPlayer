@@ -152,6 +152,8 @@ fun UserProfileDialog(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
 
+                ChartsCountrySelector(::getLocalized)
+
                 if (cloudUser == null) {
                     // Not connected state
                     Box(
@@ -647,5 +649,28 @@ fun UserProfileDialog(
             },
             shape = RoundedCornerShape(24.dp)
         )
+    }
+}
+
+/** País de los rankings de Inicio. */
+@Composable
+private fun ChartsCountrySelector(getLocalized: (String, String) -> String) {
+    val context = LocalContext.current
+    val choice by remember { com.kevshupp.kevmusicplayer.data.Charts.choice(context) }.collectAsState()
+    var open by remember { mutableStateOf(false) }
+    val detected = remember { com.kevshupp.kevmusicplayer.data.Charts.detected(context) }
+    val automatic = getLocalized("Automático", "Automatic") + " (" + Locale("", detected).displayCountry + ")"
+    Box(Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+            Text(getLocalized("Rankings de: ", "Charts for: ") + (choice?.let { Locale("", it).displayCountry } ?: automatic))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 360.dp)) {
+            (listOf(null to automatic) + com.kevshupp.kevmusicplayer.data.Charts.supported).forEach { (code, name) ->
+                DropdownMenuItem(
+                    text = { Text(name) },
+                    onClick = { com.kevshupp.kevmusicplayer.data.Charts.choose(context, code); open = false }
+                )
+            }
+        }
     }
 }

@@ -57,6 +57,8 @@ class PlaylistManager(
         prefs.edit()
             .putString("playlist_$playlistName", ids.joinToString(","))
             .apply()
+        // Una carga a medias leyó las listas de antes de este cambio
+        if (loadJob?.isActive == true) loadPlaylists()
     }
 
 
@@ -155,8 +157,11 @@ class PlaylistManager(
         }
     }
 
+    private var loadJob: kotlinx.coroutines.Job? = null
+
     fun loadPlaylists() {
-        scope.launch {
+        loadJob?.cancel()
+        loadJob = scope.launch {
             val localFilesCopy = ArrayList(localAudioFiles)
             val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val tempPlaylists = mutableMapOf<String, List<AudioFile>>()
@@ -171,7 +176,9 @@ class PlaylistManager(
                     val idsStr = prefs.getString("playlist_$name", "") ?: ""
                     if (idsStr.isNotBlank()) {
                         val ids = idsStr.split(",").mapNotNull { it.toLongOrNull() }
-                        val songs = ids.mapNotNull { id -> songsMap[id] }
+                        val songs = ids.mapNotNull { id ->
+                            songsMap[id] ?: com.kevshupp.kevmusicplayer.data.telegram.OnDemandTracks.audioFileFor(application, id)
+                        }
                         tempPlaylists[name] = songs
                     } else {
                         tempPlaylists[name] = emptyList()
@@ -264,7 +271,8 @@ class PlaylistManager(
     fun addSongToPlaylist(playlistName: String, songId: Long) {
         val currentList = playlists[playlistName]?.toMutableList() ?: mutableListOf()
         if (currentList.any { it.id == songId }) return
-        val song = localAudioFiles.find { it.id == songId } ?: return
+        val song = localAudioFiles.find { it.id == songId }
+            ?: com.kevshupp.kevmusicplayer.data.telegram.OnDemandTracks.audioFileFor(application, songId) ?: return
         currentList.add(song)
         playlists[playlistName] = currentList
         editStoredIds(playlistName) { ids -> if (songId !in ids) ids.add(songId) }

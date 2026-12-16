@@ -329,9 +329,13 @@ fun PlayerScreen(
         if (mediaId != null) "content://media/external/audio/media/$mediaId" else null
     }
 
-    val isFavorite = remember(currentSongFile?.id, viewModel?.playlists?.get("Favoritos")) {
+    // Las temporales (bajo demanda) no están en la biblioteca, pero sí pueden ser favoritas
+    val favoriteId = currentSongFile?.id ?: playerState.currentSong?.mediaId?.toLongOrNull()?.takeIf { it < 0 }
+        ?.let { com.kevshupp.kevmusicplayer.data.telegram.OnDemandTracks.localIdFor(context, -it) ?: it }
+
+    val isFavorite = remember(favoriteId, viewModel?.playlists?.get("Favoritos")) {
         val favList = viewModel?.playlists?.get("Favoritos") ?: emptyList()
-        val songId = currentSongFile?.id
+        val songId = favoriteId
         songId != null && favList.any { it.id == songId }
     }
 
@@ -760,14 +764,16 @@ fun PlayerScreen(
                                     viewModel?.localAudioFiles?.find { it.id.toString() == pageSong?.mediaId }
                                 }
                             }.value
+                            val pageFavoriteId = pageSongFile?.id ?: pageSong?.mediaId?.toLongOrNull()?.takeIf { it < 0 }
+        ?.let { com.kevshupp.kevmusicplayer.data.telegram.OnDemandTracks.localIdFor(context, -it) ?: it }
                             val pageTitle = pageSong?.mediaMetadata?.title?.toString() ?: "Unknown Title"
                             val pageArtist = pageSong?.mediaMetadata?.artist?.toString() ?: "Unknown Artist"
                             val pageUriString = remember(pageSong?.mediaId) {
                                 if (pageSong?.mediaId != null) "content://media/external/audio/media/${pageSong.mediaId}" else null
                             }
-                            val pageIsFavorite = remember(pageSongFile?.id, viewModel?.playlists?.get("Favoritos")) {
+                            val pageIsFavorite = remember(pageFavoriteId, viewModel?.playlists?.get("Favoritos")) {
                                 val favList = viewModel?.playlists?.get("Favoritos") ?: emptyList()
-                                val songId = pageSongFile?.id
+                                val songId = pageFavoriteId
                                 songId != null && favList.any { it.id == songId }
                             }
                             val pageFileInfo by produceState(initialValue = Pair("MP3", "320 kbps"), key1 = pageSong?.mediaId) {
@@ -787,15 +793,15 @@ fun PlayerScreen(
                                     .pointerInput(pageSong?.mediaId) {
                                         detectTapGestures(
                                             onDoubleTap = { offset ->
-                                                if (pageSongFile != null && viewModel != null) {
+                                                if (pageFavoriteId != null && viewModel != null) {
                                                     val favExists = viewModel.playlists.containsKey("Favoritos")
                                                     if (!favExists) {
                                                         viewModel.createPlaylist("Favoritos")
                                                     }
                                                     if (pageIsFavorite) {
-                                                        viewModel.removeSongFromPlaylist("Favoritos", pageSongFile.id)
+                                                        viewModel.removeSongFromPlaylist("Favoritos", pageFavoriteId)
                                                     } else {
-                                                        viewModel.addSongToPlaylist("Favoritos", pageSongFile.id)
+                                                        viewModel.addSongToPlaylist("Favoritos", pageFavoriteId)
                                                     }
                                                 }
                                                 heartPosition = offset
@@ -1214,8 +1220,19 @@ fun PlayerScreen(
                          getAudioFileInfo(context, currentSongUriString)
                      }
                  }
+                 val es = context.resources.configuration.locales[0].language == "es"
+                 // Bajo demanda sin copia en la biblioteca: se marca como temporal y se puede guardar
+                 val temporaryId = playerState.currentSong?.mediaId?.toLongOrNull()?.takeIf { it < 0 }?.let { -it }
+                 val saveStatuses by com.kevshupp.kevmusicplayer.data.telegram.OnDemandTracks.statuses.collectAsState()
+                 val queueStatuses by com.kevshupp.kevmusicplayer.data.telegram.TelegramDownloadQueue.statuses.collectAsState()
+                 val saved = temporaryId != null && com.kevshupp.kevmusicplayer.data.telegram.OnDemandTracks.localIdFor(context, temporaryId) != null
+                 val format = if (temporaryId == null) "${pageFileInfo.first} · ${pageFileInfo.second}" else {
+                     // Lo leído por uri no vale para una temporal: el formato sale del archivo ya descargado
+                     val extension = com.kevshupp.kevmusicplayer.data.telegram.OnDemandTracks.readyFile(context, temporaryId)?.extension?.uppercase()
+                     listOfNotNull(extension, if (saved) { if (es) "Guardada" else "Saved" } else { if (es) "Temporal" else "Temporary" }).joinToString(" · ")
+                 }
                  Text(
-                     text = "${pageFileInfo.first} · ${pageFileInfo.second}",
+                     text = format,
                      style = MaterialTheme.typography.labelSmall.copy(
                          fontWeight = FontWeight.Bold,
                          letterSpacing = 0.8.sp
@@ -1224,6 +1241,25 @@ fun PlayerScreen(
                      textAlign = TextAlign.Center,
                      modifier = Modifier.fillMaxWidth()
                  )
+                 if (temporaryId != null && !saved) {
+                     val status = queueStatuses[temporaryId]
+                     // Desde la caché el avance va en OnDemandTracks; si aún no estaba, en la cola de descargas
+                     val saving = saveStatuses[temporaryId] is com.kevshupp.kevmusicplayer.data.telegram.DownloadStatus.Downloading ||
+                         (status != null && status !is com.kevshupp.kevmusicplayer.data.telegram.DownloadStatus.Failed &&
+                             status !is com.kevshupp.kevmusicplayer.data.telegram.DownloadStatus.Done)
+                     TextButton(
+                         enabled = !saving,
+                         onClick = {
+                             com.kevshupp.kevmusicplayer.data.telegram.OnDemandTracks.track(context, temporaryId)
+                                 ?.let { com.kevshupp.kevmusicplayer.data.telegram.OnDemandTracks.saveToLibrary(context, it) }
+                         }
+                     ) {
+                         Text(
+                             if (saving) (if (es) "Guardando…" else "Saving…") else (if (es) "Guardar en el teléfono" else "Save to phone"),
+                             fontSize = 12.sp, fontWeight = FontWeight.Bold
+                         )
+                     }
+                 }
              }
 
              Spacer(modifier = Modifier.height(18.dp))
@@ -1236,16 +1272,7 @@ fun PlayerScreen(
                  com.kevshupp.kevmusicplayer.ui.screens.dialogs.DevicesDialog(
                      castEnabled = castEnabled,
                      togetherVisible = togetherEnabled || togetherState.active,
-                     queue = {
-                         val start = player.currentMediaItemIndex.coerceAtLeast(0)
-                         val songs = (start until player.mediaItemCount).mapNotNull { i ->
-                             val mediaId = player.getMediaItemAt(i).mediaId
-                             // Las bajo demanda (id negativo) también se envían: DlnaSession las descarga al llegarles el turno
-                             viewModel?.audioFileMap?.get(mediaId)?.takeIf { it.id > 0 }
-                                 ?: mediaId.toLongOrNull()?.let { com.kevshupp.kevmusicplayer.data.telegram.OnDemandTracks.audioFileFor(context, it) }
-                         }
-                         songs to player.currentPosition
-                     },
+                     queue = { com.kevshupp.kevmusicplayer.ui.screens.dialogs.castQueue(context, player, viewModel?.audioFileMap) },
                      onCastStarted = { player.pause() },
                      onOpenTogether = { showDevicesDialog = false; showTogetherDialog = true },
                      onDismiss = { showDevicesDialog = false }
@@ -1337,15 +1364,15 @@ fun PlayerScreen(
                  // 2. Favorite Icon (Like)
                  IconButton(
                      onClick = {
-                         if (currentSongFile != null && viewModel != null) {
+                         if (favoriteId != null && viewModel != null) {
                              val favExists = viewModel.playlists.containsKey("Favoritos")
                              if (!favExists) {
                                  viewModel.createPlaylist("Favoritos")
                              }
                              if (isFavorite) {
-                                 viewModel.removeSongFromPlaylist("Favoritos", currentSongFile.id)
+                                 viewModel.removeSongFromPlaylist("Favoritos", favoriteId)
                              } else {
-                                 viewModel.addSongToPlaylist("Favoritos", currentSongFile.id)
+                                 viewModel.addSongToPlaylist("Favoritos", favoriteId)
                              }
                          }
                      }

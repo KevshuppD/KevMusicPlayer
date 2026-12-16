@@ -29,6 +29,8 @@ class DlnaSession(
     private val onStatus: (String, Boolean, String?) -> Unit,
     private val onSongChanged: (Long) -> Unit,
     private val onLost: (String) -> Unit,
+    /** La canción terminó y empieza otra vez (repetir una). */
+    private val onRepeated: () -> Unit = {},
     /** La tele cambió su modo de reproducción (botones de repetir o aleatorio): modo anterior y nuevo. */
     private val onPlayMode: (String, String) -> Unit = { _, _ -> }
 ) {
@@ -285,8 +287,10 @@ class DlnaSession(
             state == "PAUSED_PLAYBACK" -> setPlaying(false, song)
             // Terminó sola: parar desde el mando de la tele lejos del final no debe saltar a otra canción
             stopped && sawPlaying && positionMs >= song.duration - END_MARGIN_MS -> commands.withLock {
+                val repeated = repeatMode == 1
                 index = advancedIndex()
                 playIndex(0L)
+                if (repeated) onRepeated()
             }
             stopped && sawPlaying -> setPlaying(false, song)
             stopped && System.currentTimeMillis() - startedAt > START_TIMEOUT_MS -> commands.withLock {

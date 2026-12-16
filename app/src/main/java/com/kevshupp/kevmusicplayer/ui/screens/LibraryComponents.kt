@@ -272,7 +272,8 @@ fun SongListView(
     songStyle: String = "modern",
     bottomPadding: androidx.compose.ui.unit.Dp = 160.dp,
     headerContent: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = null,
-    footerContent: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = null
+    footerContent: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = null,
+    showIndex: Boolean = true
 ) {
     val isModern = songStyle == "modern"
     Box(modifier = Modifier.fillMaxSize()) {
@@ -317,7 +318,7 @@ fun SongListView(
             footerContent?.invoke(this)
         }
         val songTitles = remember(songs) { songs.map { it.title } }
-        FastScrollSidebar(
+        if (showIndex) FastScrollSidebar(
             items = songTitles,
             listState = listState,
             modifier = Modifier

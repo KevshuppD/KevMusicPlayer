@@ -20,7 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -88,6 +88,10 @@ fun MusicInsightsScreen(
     onPlaySongs: ((List<AudioFile>, Int) -> Unit)? = null,
     onCreatePlaylist: ((String, List<AudioFile>) -> Unit)? = null
 ) {
+    // Acentos de las historias: los del tema, aclarados para leerse sobre el fondo oscuro
+    val storyAccent = lerp(MaterialTheme.colorScheme.primary, Color.White, 0.3f)
+    val storyAccent2 = lerp(MaterialTheme.colorScheme.secondary, Color.White, 0.3f)
+    val storyAccent3 = lerp(MaterialTheme.colorScheme.tertiary, Color.White, 0.3f)
     if (!visible) return
 
     androidx.activity.compose.BackHandler(enabled = visible) {
@@ -373,13 +377,13 @@ fun MusicInsightsScreen(
                             IconButton(
                                 onClick = { showResetDialog = true },
                                 colors = IconButtonDefaults.iconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
                                 )
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.RestartAlt,
                                     contentDescription = getLocalized("Reiniciar estadísticas", "Reset statistics"),
-                                    tint = MaterialTheme.colorScheme.error
+                                    tint = MaterialTheme.colorScheme.onBackground
                                 )
                             }
                         }
@@ -388,13 +392,13 @@ fun MusicInsightsScreen(
                         IconButton(
                             onClick = { showPosterDialog = true },
                             colors = IconButtonDefaults.iconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
                             )
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.AutoAwesome,
                                 contentDescription = "Wrapped Poster",
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                tint = MaterialTheme.colorScheme.onBackground
                             )
                         }
 
@@ -402,13 +406,13 @@ fun MusicInsightsScreen(
                         IconButton(
                             onClick = { shareBitmap(graphicsLayer) },
                             colors = IconButtonDefaults.iconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
                             )
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Share,
                                 contentDescription = "Share",
-                                tint = MaterialTheme.colorScheme.primary
+                                tint = MaterialTheme.colorScheme.onBackground
                             )
                         }
                     }
@@ -480,15 +484,8 @@ fun MusicInsightsScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .shadow(16.dp, RoundedCornerShape(24.dp))
-                                .background(
-                                    Brush.linearGradient(
-                                        colors = listOf(
-                                            MaterialTheme.colorScheme.primary,
-                                            MaterialTheme.colorScheme.tertiary
-                                        )
-                                    )
-                                )
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
                                 .padding(22.dp)
                         ) {
                             Column {
@@ -502,12 +499,12 @@ fun MusicInsightsScreen(
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         letterSpacing = 1.5.sp,
-                                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
                                     )
                                     Icon(
                                         imageVector = Icons.Rounded.Headphones,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f),
+                                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -523,12 +520,12 @@ fun MusicInsightsScreen(
                                             text = "$totalMinListened",
                                             fontSize = 34.sp,
                                             fontWeight = FontWeight.Black,
-                                            color = MaterialTheme.colorScheme.onPrimary
+                                            color = MaterialTheme.colorScheme.primary
                                         )
                                         Text(
                                             text = getLocalized("Minutos Totales", "Total Minutes"),
                                             fontSize = 12.sp,
-                                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
                                         )
                                     }
 
@@ -537,18 +534,18 @@ fun MusicInsightsScreen(
                                             text = "$totalPlays",
                                             fontSize = 34.sp,
                                             fontWeight = FontWeight.Black,
-                                            color = MaterialTheme.colorScheme.onPrimary
+                                            color = MaterialTheme.colorScheme.primary
                                         )
                                         Text(
                                             text = getLocalized("Reproducciones", "Plays"),
                                             fontSize = 12.sp,
-                                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
                                         )
                                     }
                                 }
 
                                 Spacer(modifier = Modifier.height(16.dp))
-                                HorizontalDivider(color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.2f))
+                                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f))
                                 Spacer(modifier = Modifier.height(12.dp))
 
                                 Row(
@@ -560,13 +557,13 @@ fun MusicInsightsScreen(
                                         Text(
                                             text = getLocalized("Género Favorito", "Top Genre"),
                                             fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.75f)
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
                                         )
                                         Text(
                                             text = favoriteGenre,
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -579,13 +576,13 @@ fun MusicInsightsScreen(
                                         Text(
                                             text = getLocalized("Día Más Activo", "Peak Day"),
                                             fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.75f)
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
                                         )
                                         Text(
                                             text = fullDayNames.getOrElse(peakDayIndex) { "Viernes" },
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -941,18 +938,10 @@ fun MusicInsightsScreen(
                                         modifier = Modifier.padding(20.dp),
                                         verticalArrangement = Arrangement.spacedBy(14.dp)
                                     ) {
-                                        val genreGradients = listOf(
-                                            listOf(Color(0xFF00C9FF), Color(0xFF92FE9D)),
-                                            listOf(Color(0xFFFF416C), Color(0xFFFF4B2B)),
-                                            listOf(Color(0xFF8A2387), Color(0xFFE94057)),
-                                            listOf(Color(0xFFF7971E), Color(0xFFFFD200)),
-                                            listOf(Color(0xFF654EA3), Color(0xFFEAAFC8))
-                                        )
-
-                                        allTopGenres.take(genresLimit).forEachIndexed { i, (genre, plays) ->
+                                                                                allTopGenres.take(genresLimit).forEachIndexed { i, (genre, plays) ->
                                             val percentage = (plays.toFloat() / allGenrePlays * 100).toInt()
                                             val barFraction = (plays.toFloat() / allGenrePlays).coerceIn(0.08f, 1f)
-                                            val gradient = genreGradients.getOrElse(i) { listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary) }
+                                            val barColor = MaterialTheme.colorScheme.primary.copy(alpha = if (i == 0) 1f else 0.55f)
 
                                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 Row(
@@ -986,7 +975,7 @@ fun MusicInsightsScreen(
                                                             .fillMaxWidth(barFraction)
                                                             .fillMaxHeight()
                                                             .clip(CircleShape)
-                                                            .background(Brush.horizontalGradient(gradient))
+                                                            .background(barColor)
                                                     )
                                                 }
                                             }
@@ -1063,22 +1052,9 @@ fun MusicInsightsScreen(
                                                         .fillMaxHeight(fraction)
                                                         .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
                                                         .background(
-                                                            if (isPeak) {
-                                                                Brush.verticalGradient(
-                                                                    listOf(
-                                                                        MaterialTheme.colorScheme.primary,
-                                                                        MaterialTheme.colorScheme.secondary
-                                                                    )
-                                                                )
-                                                            } else {
-                                                                Brush.verticalGradient(
-                                                                    listOf(
-                                                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f),
-                                                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                                                                    )
-                                                                )
-                                                            }
-                                                        )
+                                                                if (isPeak) MaterialTheme.colorScheme.primary
+                                                                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f)
+                                                            )
                                                 )
                                                 Spacer(modifier = Modifier.height(6.dp))
                                                 Text(
@@ -1174,14 +1150,7 @@ fun MusicInsightsScreen(
                                                         .fillMaxWidth(barWeight)
                                                         .fillMaxHeight()
                                                         .clip(CircleShape)
-                                                        .background(
-                                                            Brush.horizontalGradient(
-                                                                listOf(
-                                                                    MaterialTheme.colorScheme.primary,
-                                                                    MaterialTheme.colorScheme.secondary
-                                                                )
-                                                            )
-                                                        )
+                                                        .background(MaterialTheme.colorScheme.primary)
                                                 )
                                             }
                                         }
@@ -1338,23 +1307,14 @@ fun MusicInsightsScreen(
                         )
                     }
             ) {
-                // Background dynamic gradient based on current slide
-                val backgroundBrush = remember(currentSlide) {
-                    when (currentSlide) {
-                        0 -> Brush.verticalGradient(listOf(Color(0xFF0F2027), Color(0xFF203A43), Color(0xFF2C5364)))
-                        1 -> Brush.verticalGradient(listOf(Color(0xFF2E0854), Color(0xFF180B28), Color(0xFF003838)))
-                        2 -> Brush.verticalGradient(listOf(Color(0xFF241247), Color(0xFF4A2340), Color(0xFF5A3524)))
-                        3 -> Brush.verticalGradient(listOf(Color(0xFF0C3B3A), Color(0xFF14554A), Color(0xFF051923)))
-                        4 -> Brush.verticalGradient(listOf(Color(0xFF3B1240), Color(0xFF59213A), Color(0xFF4A2A1C)))
-                        5 -> Brush.verticalGradient(listOf(Color(0xFF2E2352), Color(0xFF45304F), Color(0xFF1B1B2F)))
-                        else -> Brush.verticalGradient(listOf(Color(0xFF1E0836), Color(0xFF0F0C20), Color(0xFF070B19)))
-                    }
-                }
+                // Fondo liso teñido con el tema; cada historia alterna el acento
+                val slideTint = listOf(storyAccent, storyAccent2, storyAccent3)[currentSlide % 3]
+                val background = lerp(Color.Black, slideTint, 0.14f)
 
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(backgroundBrush)
+                        .background(background)
                 )
 
                 // Slide Content Container
@@ -1406,7 +1366,7 @@ fun MusicInsightsScreen(
                             Icon(
                                 imageVector = Icons.Rounded.GraphicEq,
                                 contentDescription = null,
-                                tint = Color(0xFF7ADBC8),
+                                tint = storyAccent,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -1415,7 +1375,7 @@ fun MusicInsightsScreen(
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Black,
                                 letterSpacing = 2.sp,
-                                color = Color(0xFF7ADBC8)
+                                color = storyAccent
                             )
                         }
 
@@ -1470,7 +1430,7 @@ fun MusicInsightsScreen(
                                             text = "$totalMinListened",
                                             fontSize = 64.sp,
                                             fontWeight = FontWeight.Black,
-                                            color = Color(0xFF7ADBC8),
+                                            color = storyAccent,
                                             lineHeight = 70.sp
                                         )
                                         Text(
@@ -1513,22 +1473,14 @@ fun MusicInsightsScreen(
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 2.sp,
-                                            color = Color(0xFFDD94C4)
+                                            color = storyAccent2
                                         )
 
                                         Box(
                                             modifier = Modifier
                                                 .size(140.dp)
                                                 .clip(CircleShape)
-                                                .background(
-                                                    Brush.radialGradient(
-                                                        listOf(
-                                                            Color(0xFFFF007F),
-                                                            Color(0xFF7928CA),
-                                                            Color(0xFF00DFD8)
-                                                        )
-                                                    )
-                                                ),
+                                                .background(storyAccent2.copy(alpha = 0.35f)),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
@@ -1569,7 +1521,7 @@ fun MusicInsightsScreen(
                                                         text = "${pct.toInt()}%",
                                                         fontSize = 13.sp,
                                                         fontWeight = FontWeight.Black,
-                                                        color = Color(0xFF7ADBC8)
+                                                        color = storyAccent
                                                     )
                                                 }
                                             }
@@ -1589,7 +1541,7 @@ fun MusicInsightsScreen(
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 2.sp,
-                                            color = Color(0xFFE6C56E)
+                                            color = storyAccent3
                                         )
 
                                         Text(
@@ -1602,7 +1554,7 @@ fun MusicInsightsScreen(
                                             text = fullDayNames.getOrElse(peakDayIndex) { "Viernes" },
                                             fontSize = 36.sp,
                                             fontWeight = FontWeight.Black,
-                                            color = Color(0xFFE6C56E)
+                                            color = storyAccent3
                                         )
 
                                         Spacer(modifier = Modifier.height(8.dp))
@@ -1649,7 +1601,7 @@ fun MusicInsightsScreen(
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 2.sp,
-                                            color = Color(0xFF7ADBC8)
+                                            color = storyAccent
                                         )
 
                                         val top1 = topSongs.firstOrNull()
@@ -1658,7 +1610,7 @@ fun MusicInsightsScreen(
                                             Box(
                                                 modifier = Modifier
                                                     .size(150.dp)
-                                                    .shadow(24.dp, RoundedCornerShape(24.dp), spotColor = Color(0xFF7ADBC8))
+                                                    .shadow(24.dp, RoundedCornerShape(24.dp), spotColor = storyAccent)
                                                     .clip(RoundedCornerShape(24.dp))
                                                     .background(Color.DarkGray)
                                             ) {
@@ -1722,7 +1674,7 @@ fun MusicInsightsScreen(
                                                         text = "#${idx + 2}",
                                                         fontWeight = FontWeight.Black,
                                                         fontSize = 13.sp,
-                                                        color = Color(0xFF7ADBC8),
+                                                        color = storyAccent,
                                                         modifier = Modifier.width(26.dp)
                                                     )
                                                     Text(
@@ -1752,7 +1704,7 @@ fun MusicInsightsScreen(
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 2.sp,
-                                            color = Color(0xFFDD94C4)
+                                            color = storyAccent2
                                         )
 
                                         val topArtistName = topArtists.firstOrNull()?.first ?: "N/A"
@@ -1762,7 +1714,7 @@ fun MusicInsightsScreen(
                                             artist = topArtistName,
                                             modifier = Modifier
                                                 .size(150.dp)
-                                                .shadow(24.dp, CircleShape, spotColor = Color(0xFFDD94C4))
+                                                .shadow(24.dp, CircleShape, spotColor = storyAccent2)
                                                 .clip(CircleShape)
                                         )
 
@@ -1807,7 +1759,7 @@ fun MusicInsightsScreen(
                                                     Text(
                                                         text = "$plays plays",
                                                         fontSize = 12.sp,
-                                                        color = Color(0xFFDD94C4),
+                                                        color = storyAccent2,
                                                         fontWeight = FontWeight.Bold
                                                     )
                                                 }
@@ -1828,7 +1780,7 @@ fun MusicInsightsScreen(
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 2.sp,
-                                            color = Color(0xFFE6C56E)
+                                            color = storyAccent3
                                         )
 
                                         Box(
@@ -1841,7 +1793,7 @@ fun MusicInsightsScreen(
                                             Icon(
                                                 imageVector = Icons.Rounded.Psychology,
                                                 contentDescription = null,
-                                                tint = Color(0xFFE6C56E),
+                                                tint = storyAccent3,
                                                 modifier = Modifier.size(54.dp)
                                             )
                                         }
@@ -1882,15 +1834,7 @@ fun MusicInsightsScreen(
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .background(
-                                                    Brush.verticalGradient(
-                                                        listOf(
-                                                            Color(0xFF1E0836),
-                                                            Color(0xFF0F0C20),
-                                                            Color(0xFF070B19)
-                                                        )
-                                                    )
-                                                )
+                                                .background(lerp(Color.Black, storyAccent, 0.1f))
                                                 .padding(20.dp)
                                         ) {
                                             Column(
@@ -1905,7 +1849,7 @@ fun MusicInsightsScreen(
                                                     Icon(
                                                         imageVector = Icons.Rounded.GraphicEq,
                                                         contentDescription = null,
-                                                        tint = Color(0xFF7ADBC8),
+                                                        tint = storyAccent,
                                                         modifier = Modifier.size(18.dp)
                                                     )
                                                     Spacer(modifier = Modifier.width(6.dp))
@@ -1914,7 +1858,7 @@ fun MusicInsightsScreen(
                                                         fontWeight = FontWeight.Black,
                                                         fontSize = 12.sp,
                                                         letterSpacing = 2.sp,
-                                                        color = Color(0xFF7ADBC8)
+                                                        color = storyAccent
                                                     )
                                                 }
 
@@ -1966,15 +1910,15 @@ fun MusicInsightsScreen(
                                                     horizontalArrangement = Arrangement.SpaceAround
                                                 ) {
                                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                        Text(text = "$totalMinListened", fontSize = 16.sp, fontWeight = FontWeight.Black, color = Color(0xFF7ADBC8))
+                                                        Text(text = "$totalMinListened", fontSize = 16.sp, fontWeight = FontWeight.Black, color = storyAccent)
                                                         Text(text = getLocalized("Minutos", "Minutes"), fontSize = 10.sp, color = Color.White.copy(alpha = 0.6f))
                                                     }
                                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                        Text(text = topArtists.firstOrNull()?.first ?: "N/A", fontSize = 12.sp, fontWeight = FontWeight.Black, color = Color(0xFFDD94C4), maxLines = 1)
+                                                        Text(text = topArtists.firstOrNull()?.first ?: "N/A", fontSize = 12.sp, fontWeight = FontWeight.Black, color = storyAccent2, maxLines = 1)
                                                         Text(text = getLocalized("Top Artista", "Top Artist"), fontSize = 10.sp, color = Color.White.copy(alpha = 0.6f))
                                                     }
                                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                        Text(text = favoriteGenre, fontSize = 12.sp, fontWeight = FontWeight.Black, color = Color(0xFFE6C56E), maxLines = 1)
+                                                        Text(text = favoriteGenre, fontSize = 12.sp, fontWeight = FontWeight.Black, color = storyAccent3, maxLines = 1)
                                                         Text(text = getLocalized("Género", "Genre"), fontSize = 10.sp, color = Color.White.copy(alpha = 0.6f))
                                                     }
                                                 }
@@ -1986,7 +1930,7 @@ fun MusicInsightsScreen(
                                                 ) {
                                                     topSongs.take(3).forEachIndexed { idx, song ->
                                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                                            Text(text = "#${idx + 1}", fontSize = 11.sp, fontWeight = FontWeight.Black, color = Color(0xFF7ADBC8), modifier = Modifier.width(20.dp))
+                                                            Text(text = "#${idx + 1}", fontSize = 11.sp, fontWeight = FontWeight.Black, color = storyAccent, modifier = Modifier.width(20.dp))
                                                             Text(text = "${song.title} · ${song.artist}", fontSize = 11.sp, color = Color.White.copy(alpha = 0.9f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                         }
                                                     }
@@ -2024,7 +1968,7 @@ fun MusicInsightsScreen(
                                     .height(52.dp),
                                 shape = RoundedCornerShape(18.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFF7ADBC8),
+                                    containerColor = storyAccent,
                                     contentColor = Color.Black
                                 )
                             ) {

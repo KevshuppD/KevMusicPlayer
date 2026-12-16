@@ -86,6 +86,16 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
         if (playStatsOverrides.isEmpty()) localAudioFiles.toList() else localAudioFiles.map { withStats(it) }
     }
 
+    /**
+     * Para Inicio y Estadísticas: la biblioteca más las canciones temporales que se han escuchado. No usar
+     * donde "estar en la lista" signifique tener el archivo.
+     */
+    val listenedSongs: List<AudioFile> by androidx.compose.runtime.derivedStateOf {
+        statsVersion.intValue // las temporales viven en SharedPreferences: esto avisa de que cambiaron
+        audioFilesWithStats + com.kevshupp.kevmusicplayer.data.telegram.OnDemandTracks
+            .temporarySongs(getApplication()).filter { it.playCount > 0 }
+    }
+
     // Mezclas de "Hecho para ti": se conservan al navegar y se renuevan una vez al día
     val homeMixes = androidx.compose.runtime.mutableStateOf<List<com.kevshupp.kevmusicplayer.data.HomeMix>>(emptyList())
 
@@ -166,6 +176,8 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
     // Requested global navigation target triggers
     val requestedTab = mutableStateOf<String?>(null)
     val requestedSubViewType = mutableStateOf<String?>(null)
+    /** Lista abierta en su panel sobre Inicio. */
+    val homePlaylist = mutableStateOf<String?>(null)
     val requestedSubViewName = mutableStateOf<String?>(null)
     val returnToHomeScreenOnDetailBack = mutableStateOf(false)
     /** Artista, álbum o lista abiertos desde el buscador: atrás vuelve a él, con el mismo texto. */
@@ -1690,6 +1702,8 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
         if (base != null) {
             playStatsOverrides[id] = PlayStats(base + 1, playedAt)
             statsVersion.intValue++
+        } else if (id < 0) {
+            statsVersion.intValue++
         }
 
         playlistManager.updateSmartPlaylists(statsOnly = true)
@@ -1709,6 +1723,7 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
             try {
                 audioDao.resetAllPlayStats()
                 val context = getApplication<Application>()
+                com.kevshupp.kevmusicplayer.data.telegram.OnDemandTracks.clearPendingPlays(context)
                 val orphans = com.kevshupp.kevmusicplayer.data.SongIdentity.loadOrphans(context)
                 if (orphans.any { it.playCount > 0 || it.lastPlayed > 0 }) {
                     com.kevshupp.kevmusicplayer.data.SongIdentity.saveOrphans(
@@ -1852,6 +1867,7 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
     val realtimePlaylists = com.kevshupp.kevmusicplayer.data.cloud.RealtimePlaylistSync(
         context = application,
         library = { ArrayList(localAudioFiles) },
+        temporaries = { com.kevshupp.kevmusicplayer.data.telegram.OnDemandTracks.temporarySongs(getApplication()) },
         onRemoteApplied = { viewModelScope.launch(Dispatchers.Main) { playlistManager.loadPlaylists() } }
     )
 
@@ -1900,7 +1916,9 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
 
     private fun songsById(ids: List<Long>): List<AudioFile> {
         val wanted = ids.toHashSet()
-        return localAudioFiles.filter { it.id in wanted }
+        return localAudioFiles.filter { it.id in wanted } + wanted.mapNotNull {
+            com.kevshupp.kevmusicplayer.data.telegram.OnDemandTracks.audioFileFor(getApplication(), it)
+        }
     }
 
     fun updateSmartPlaylists() = playlistManager.updateSmartPlaylists()

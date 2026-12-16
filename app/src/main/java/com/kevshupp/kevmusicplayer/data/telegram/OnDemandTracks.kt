@@ -242,6 +242,11 @@ object OnDemandTracks {
         }
         prefs(context).edit().putLong("local_${track.id}", localId).apply()
         applyPendingPlays(context, track.id, localId)
+        dao.getAudioFileById(localId)?.let { local ->
+            val sync = com.kevshupp.kevmusicplayer.data.cloud.RealtimePlaylistSync
+            sync.recordKeyChanges(context, mapOf(sync.songKey(toAudioFile(track)) to sync.songKey(local)))
+        }
+        moveInPlaylists(context, track.id, localId)
         savedToLibrary.tryEmit(track.id to localId)
     }
 
@@ -267,6 +272,52 @@ object OnDemandTracks {
         val last = maxOf(song.lastPlayed, p.getLong("last_played_$deezerId", 0L))
         dao.setPlayStats(localId, song.playCount + plays, last)
         p.edit().remove("plays_$deezerId").remove("last_played_$deezerId").apply()
+    }
+
+    /**
+     * Canciones que siguen siendo temporales (sin copia en la biblioteca), con sus reproducciones pendientes:
+     * cuentan en las estadísticas y en Favoritos / las listas como las demás.
+     */
+    fun temporarySongs(context: Context): List<AudioFile> {
+        val p = prefs(context)
+        return p.all.keys.mapNotNull { key ->
+            val deezerId = key.removePrefix("track_").takeIf { key.startsWith("track_") }?.toLongOrNull() ?: return@mapNotNull null
+            if (localIdFor(context, deezerId) != null) return@mapNotNull null
+            audioFileFor(context, -deezerId)?.copy(
+                playCount = p.getInt("plays_$deezerId", 0),
+                lastPlayed = p.getLong("last_played_$deezerId", 0L)
+            )
+        }
+    }
+
+    /** Reinicio de estadísticas: también las de las temporales. */
+    fun clearPendingPlays(context: Context) {
+        val p = prefs(context)
+        val editor = p.edit()
+        p.all.keys.filter { it.startsWith("plays_") || it.startsWith("last_played_") }.forEach { editor.remove(it) }
+        editor.apply()
+    }
+
+    /** Una descarga normal de una canción que se había escuchado como temporal: hereda listas y reproducciones. */
+    suspend fun adoptDownload(context: Context, track: DeezerTrack, file: File, localId: Long) {
+        if (track(context, track.id) == null) return
+        prefs(context).edit().putString("path_${track.id}", file.absolutePath).apply()
+        adoptLocalSong(context, track, file, localId)
+    }
+
+    /** Favoritos y listas guardan el id remoto: al descargar la canción pasa a ser el local. */
+    private suspend fun moveInPlaylists(context: Context, deezerId: Long, localId: Long) = withContext(Dispatchers.Main) {
+        // En el hilo principal, como el resto de ediciones de listas
+        val p = context.getSharedPreferences("playlists_prefs", Context.MODE_PRIVATE)
+        val editor = p.edit()
+        val remote = (-deezerId).toString()
+        (p.getStringSet("playlist_names", emptySet()) ?: emptySet()).forEach { name ->
+            val ids = (p.getString("playlist_$name", "") ?: "").split(",")
+            if (remote in ids) {
+                editor.putString("playlist_$name", ids.map { if (it == remote) localId.toString() else it }.distinct().joinToString(","))
+            }
+        }
+        editor.apply()
     }
 
     /** (id de Deezer, id local) de cada canción bajo demanda que se acaba de guardar en la biblioteca. */

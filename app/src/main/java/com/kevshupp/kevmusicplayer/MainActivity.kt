@@ -337,26 +337,28 @@ fun AppNavigation() {
                         }
                     )
                 ) {
+                    val playFromHome = { file: com.kevshupp.kevmusicplayer.data.AudioFile, customQueue: List<com.kevshupp.kevmusicplayer.data.AudioFile>? ->
+                        viewModel.playFile(file, customQueue)
+                        if (backStack.none { it is Screen.Player && it.fileId == file.id }) {
+                            backStack.add(Screen.Player(file.id))
+                        }
+                    }
+                    val shuffleFromHome = { list: List<com.kevshupp.kevmusicplayer.data.AudioFile>?, startSong: com.kevshupp.kevmusicplayer.data.AudioFile? ->
+                        // Primero la carátula de la canción elegida (ver warmAlbumArt), después a sonar
+                        val first = startSong ?: (list ?: viewModel.localAudioFiles).randomOrNull()
+                        if (first != null) scope.launch {
+                            warmAlbumArt(context, first.id)
+                            val startedSong = viewModel.shuffleAll(list, first)
+                            if (startedSong != null && backStack.none { it is Screen.Player && it.fileId == startedSong.id }) {
+                                backStack.add(Screen.Player(startedSong.id))
+                            }
+                        }
+                    }
                     HomeScreen(
                         audioFiles = viewModel.localAudioFiles,
                         player = viewModel.browser.value,
-                        onFileClick = { file, customQueue ->
-                            viewModel.playFile(file, customQueue)
-                            if (backStack.none { it is Screen.Player && it.fileId == file.id }) {
-                                backStack.add(Screen.Player(file.id))
-                            }
-                        },
-                        onShuffleClick = { list, startSong ->
-                            // Primero la carátula de la canción elegida (ver warmAlbumArt), después a sonar
-                            val first = startSong ?: (list ?: viewModel.localAudioFiles).randomOrNull()
-                            if (first != null) scope.launch {
-                                warmAlbumArt(context, first.id)
-                                val startedSong = viewModel.shuffleAll(list, first)
-                                if (startedSong != null && backStack.none { it is Screen.Player && it.fileId == startedSong.id }) {
-                                    backStack.add(Screen.Player(startedSong.id))
-                                }
-                            }
-                        },
+                        onFileClick = playFromHome,
+                        onShuffleClick = shuffleFromHome,
                         onMiniPlayerClick = {
                             val currentId = viewModel.browser.value?.currentMediaItem?.mediaId?.toLongOrNull() ?: 0L
                             if (backStack.none { it is Screen.Player && it.fileId == currentId }) {
@@ -375,6 +377,22 @@ fun AppNavigation() {
                         viewModel = viewModel,
                         isActive = backStack.lastOrNull() == Screen.Home
                     )
+                    viewModel.homePlaylist.value?.let { name ->
+                        LibraryScreen(
+                            audioFiles = viewModel.localAudioFiles,
+                            player = viewModel.browser.value,
+                            onFileClick = playFromHome,
+                            onShuffleClick = shuffleFromHome,
+                            onMiniPlayerClick = {},
+                            onSettingsClick = {},
+                            onNavigateToHome = {},
+                            enabledTabs = viewModel.enabledTabs.value,
+                            sortBy = viewModel.sortBy.value,
+                            viewModel = viewModel,
+                            panelPlaylist = name,
+                            onPanelClosed = { viewModel.homePlaylist.value = null }
+                        )
+                    }
                 }
                 entry<Screen.Library>(
                     metadata = ListDetailSceneStrategy.listPane(

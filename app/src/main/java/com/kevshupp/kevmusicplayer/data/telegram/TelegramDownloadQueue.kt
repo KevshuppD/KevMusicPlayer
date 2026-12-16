@@ -165,6 +165,9 @@ object TelegramDownloadQueue {
                     TelemetryLogger.logError(context, "Telegram", "No se pudieron poner las etiquetas de ${track.link}", e)
                 }
             }
+            if (song == null && track != null && request.botResult == null) {
+                newUri?.lastPathSegment?.toLongOrNull()?.let { OnDemandTracks.adoptDownload(context, track, saved, it) }
+            }
             if (song != null) {
                 // El escaneo hereda estadísticas, letras y listas de la canción antigua
                 newUri?.lastPathSegment?.toLongOrNull()?.takeIf { it != song.id }?.let { SongIdentity.addReplacement(context, it, song.id) }

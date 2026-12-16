@@ -27,7 +27,8 @@ data class DeezerAlbum(
     val cover: String,
     val trackCount: Int,
     val recordType: String,
-    val year: String = ""
+    val year: String = "",
+    val releaseDate: String = ""
 )
 
 data class DeezerArtist(
@@ -98,7 +99,52 @@ object DeezerTrackSearch {
     }
 
     /** Pistas de un álbum; las de `/album/{id}` no traen todos los datos del álbum, se completan con los del padre. */
+    /** Artistas parecidos según Deezer. */
+    suspend fun relatedArtists(artistId: Long): List<DeezerArtist> {
+        val data = getData("$API/artist/$artistId/related", "limit" to "10", cacheTtlMs = ARTIST_CACHE_TTL_MS)
+        return (0 until data.length()).mapNotNull { i ->
+            data.optJSONObject(i)?.let {
+                DeezerArtist(it.optLong("id"), it.optString("name"), it.optString("picture_medium"), it.optInt("nb_album"), it.optInt("nb_fan"))
+            }
+        }
+    }
+
+    /**
+     * Las listas que Deezer arma sobre un artista ("100% X", setlists). Van como [DeezerAlbum] con tipo
+     * `playlist`; el endpoint devuelve además muchas genéricas donde solo aparece, que se descartan.
+     */
+    suspend fun artistPlaylists(artistId: Long, artistName: String): List<DeezerAlbum> {
+        val data = getData("$API/artist/$artistId/playlists", "limit" to "100", cacheTtlMs = ARTIST_CACHE_TTL_MS)
+        val name = Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(artistName) + "(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)
+        return (0 until data.length()).mapNotNull { i ->
+            val p = data.optJSONObject(i) ?: return@mapNotNull null
+            val owner = p.optJSONObject("user")?.optString("name").orEmpty()
+            if (!owner.contains("Deezer", true) || !name.containsMatchIn(p.optString("title"))) return@mapNotNull null
+            DeezerAlbum(p.optLong("id"), p.optString("title"), "Deezer", p.optString("picture_medium"), p.optInt("nb_tracks"), "playlist")
+        }.distinctBy { it.id }.take(10)
+    }
+
+    /** Las listas de ranking ([com.kevshupp.kevmusicplayer.data.Charts] decide cuáles). */
+    private const val CHART_CACHE_TTL_MS = 24L * 60 * 60 * 1000
+
+    suspend fun charts(ids: List<Long>): List<DeezerAlbum> = ids.mapNotNull { id ->
+        try {
+            val p = getObject("$API/playlist/$id", cacheTtlMs = CHART_CACHE_TTL_MS)
+            DeezerAlbum(id, p.optString("title"), "Deezer", p.optString("picture_medium"), p.optInt("nb_tracks"), "chart")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     suspend fun albumTracks(album: DeezerAlbum, cached: Boolean = false): List<DeezerTrack> {
+        if (album.recordType == "playlist" || album.recordType == "chart") {
+            val ttl = if (album.recordType == "chart") CHART_CACHE_TTL_MS else SEARCH_CACHE_TTL_MS
+            val json = getObject("$API/playlist/${album.id}", cacheTtlMs = if (cached) ttl else 0)
+            // Cada canción conserva su álbum y su carátula
+            return parseTracks(json.optJSONObject("tracks")?.optJSONArray("data") ?: JSONArray()).distinctBy { it.id }
+        }
         val json = getObject("$API/album/${album.id}", cacheTtlMs = if (cached) ARTIST_CACHE_TTL_MS else 0)
         val cover = json.optString("cover_medium").ifBlank { album.cover }
         val coverXl = json.optString("cover_xl")
@@ -121,8 +167,11 @@ object DeezerTrackSearch {
     suspend fun artistTopTracks(artistId: Long, limit: Int = 25, cached: Boolean = false): List<DeezerTrack> =
         parseTracks(getData("$API/artist/$artistId/top", "limit" to "$limit", cacheTtlMs = if (cached) ARTIST_CACHE_TTL_MS else 0))
 
-    suspend fun artistAlbums(artistId: Long, artistName: String, limit: Int = 100, cached: Boolean = false): List<DeezerAlbum> {
-        val data = getData("$API/artist/$artistId/albums", "limit" to "$limit", cacheTtlMs = if (cached) ARTIST_CACHE_TTL_MS else 0)
+    suspend fun artistAlbums(
+        artistId: Long, artistName: String, limit: Int = 100, cached: Boolean = false,
+        cacheTtlMs: Long = if (cached) ARTIST_CACHE_TTL_MS else 0
+    ): List<DeezerAlbum> {
+        val data = getData("$API/artist/$artistId/albums", "limit" to "$limit", cacheTtlMs = cacheTtlMs)
         return (0 until data.length()).mapNotNull { i ->
             data.optJSONObject(i)?.let(::parseAlbum)?.let { if (it.artist.isBlank()) it.copy(artist = artistName) else it }
         }.distinctBy { it.id }
@@ -135,7 +184,8 @@ object DeezerTrackSearch {
         cover = a.optString("cover_medium"),
         trackCount = a.optInt("nb_tracks"),
         recordType = a.optString("record_type"),
-        year = a.optString("release_date").take(4)
+        year = a.optString("release_date").take(4),
+        releaseDate = a.optString("release_date")
     )
 
     // Deezer a veces repite un resultado en la misma respuesta, y las listas usan el id como clave (la repetida cierra la app)

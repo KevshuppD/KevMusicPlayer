@@ -19,6 +19,8 @@ import android.util.Log
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
+import com.kevshupp.kevmusicplayer.data.alarm.AlarmActivity
+import com.kevshupp.kevmusicplayer.data.alarm.MusicAlarm
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -270,6 +272,12 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady && alarmRinging) {
+                    alarmRinging = false
+                    AlarmActivity.dismiss(this@PlaybackService)
+                    player.setAudioAttributes(audioAttributes(C.USAGE_MEDIA), false)
+                    player.repeatMode = Player.REPEAT_MODE_OFF
+                }
                 val reasonStr = when (reason) {
                     Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST -> "USER_REQUEST"
                     Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> "AUDIO_FOCUS_LOSS"
@@ -586,11 +594,17 @@ class PlaybackService : MediaLibraryService() {
 
         com.kevshupp.kevmusicplayer.data.cast.CastController.bindPlayer(this, player)
         com.kevshupp.kevmusicplayer.data.remote.PcRemote.bindPlayer(player)
+        com.kevshupp.kevmusicplayer.data.cast.CastController.onRepeated = {
+            pendingPlayId = player.currentMediaItem?.mediaId
+            commitPendingPlay(player)
+        }
         // Al empezar o terminar una transmisión se recalcula la notificación para entrar o salir del primer plano
         serviceScope.launch(Dispatchers.Main) {
             var wasCasting = false
             com.kevshupp.kevmusicplayer.data.cast.CastController.state.collect { st ->
                 val casting = st.device != null
+                // Una canción elegida en pausa que arranca directamente en la TV no pasa por onIsPlayingChanged
+                if (casting && !wasCasting) commitPendingPlay(player)
                 if (casting != wasCasting) {
                     wasCasting = casting
                     runCatching { triggerNotificationUpdate() }
@@ -816,7 +830,7 @@ class PlaybackService : MediaLibraryService() {
                 Triple(items, computedIndex, computedPosition)
             }
 
-            if (mediaItems.isNotEmpty()) {
+            if (mediaItems.isNotEmpty() && player.mediaItemCount == 0) {
                 player.setMediaItems(mediaItems)
                 val safeIndex = targetIndex.coerceIn(0, mediaItems.size - 1)
                 player.seekTo(safeIndex, targetPosition)
@@ -860,8 +874,88 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        when (intent?.action) {
+            MusicAlarm.ACTION_RING -> ringAlarm()
+            AlarmActivity.ACTION_STOP, AlarmActivity.ACTION_SNOOZE -> {
+                if (intent.action == AlarmActivity.ACTION_SNOOZE) MusicAlarm.snooze(this)
+                mediaLibrarySession?.player?.pause()
+                AlarmActivity.dismiss(this)
+            }
+        }
         return START_STICKY
     }
+
+    private var alarmJob: kotlinx.coroutines.Job? = null
+    private var alarmRinging = false
+
+    /**
+     * Despertador: suena por el volumen de alarma (altavoz aunque haya audífonos, y pasa "No molestar" si
+     * las alarmas están permitidas), subiendo durante un minuto. Al pausar vuelve a ser audio normal.
+     */
+    private fun ringAlarm() {
+        val player = mediaLibrarySession?.player as? ExoPlayer ?: return
+        // Android exige ponerse en primer plano en segundos; Media3 sustituye este aviso al empezar a sonar
+        startForeground(
+            androidx.media3.session.DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID,
+            android.app.Notification.Builder(this, CHANNEL_ID)
+                .setSmallIcon(androidx.media3.session.R.drawable.media3_notification_small_icon)
+                .setContentTitle("KevMusic")
+                .build(),
+            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        )
+        alarmJob?.cancel()
+        alarmJob = serviceScope.launch {
+            val config = MusicAlarm.load(this@PlaybackService)
+            val songs = withContext(Dispatchers.IO) {
+                val all = AppDatabase.getDatabase(this@PlaybackService).audioDao().getAllAudioFilesLightweight()
+                val ids = config.playlist?.let { name ->
+                    getSharedPreferences("playlists_prefs", MODE_PRIVATE).getString("playlist_$name", "").orEmpty()
+                        .split(",").mapNotNull { it.toLongOrNull() }.toHashSet()
+                }
+                // Solo archivos del teléfono (sin red); una lista vacía o borrada no deja la alarma muda
+                (ids?.let { wanted -> all.filter { it.id in wanted } }?.takeIf { it.isNotEmpty() } ?: all).shuffled().take(100)
+            }
+            if (songs.isEmpty()) {
+                TelemetryLogger.logWarn(this@PlaybackService, "Alarm", "No hay canciones para la alarma")
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                return@launch
+            }
+            com.kevshupp.kevmusicplayer.data.cast.CastController.takeIf { it.isCasting }?.disconnect()
+
+            val audio = getSystemService(android.media.AudioManager::class.java)
+            val stream = android.media.AudioManager.STREAM_ALARM
+            val target = (audio.getStreamMaxVolume(stream) * config.volume).toInt().coerceAtLeast(1)
+            audio.setStreamVolume(stream, 1, 0)
+            player.setAudioAttributes(audioAttributes(C.USAGE_ALARM), false)
+            alarmRinging = true
+            AlarmActivity.show(this@PlaybackService)
+            player.setMediaItems(songs.map { song ->
+                val uri = Uri.parse(song.uriString)
+                MediaItem.Builder()
+                    .setMediaId(song.id.toString())
+                    .setUri(uri)
+                    .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
+                    .setMediaMetadata(
+                        MediaMetadata.Builder()
+                            .setTitle(song.title).setArtist(song.artist).setAlbumTitle(song.album)
+                            .setIsPlayable(true).setIsBrowsable(false)
+                            .build()
+                    )
+                    .build()
+            })
+            player.repeatMode = Player.REPEAT_MODE_ALL
+            player.prepare()
+            player.play()
+            for (step in 2..target) {
+                kotlinx.coroutines.delay(60_000L / target)
+                if (!alarmRinging) break
+                audio.setStreamVolume(stream, step, 0)
+            }
+        }
+    }
+
+    private fun audioAttributes(usage: Int) =
+        AudioAttributes.Builder().setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).setUsage(usage).build()
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = mediaLibrarySession?.player
@@ -1015,6 +1109,7 @@ class PlaybackService : MediaLibraryService() {
             val localId = OnDemandTracks.localIdFor(this, deezerId)
             if (localId == null) {
                 OnDemandTracks.addPendingPlay(this, deezerId, now)
+                playCounted.tryEmit(mediaId to now)
                 OnDemandTracks.audioFileFor(this, mediaId)?.let {
                     com.kevshupp.kevmusicplayer.data.cloud.RealtimeSongSync.recordPlay(this, it, now)
                 }

@@ -113,9 +113,9 @@ object CastController {
     }
 
     /** Busca mientras el diálogo está abierto. El bloqueo hace que Android no descarte el multicast de las respuestas. */
-    private fun startDlnaDiscovery() {
-        if (dlnaDiscovery?.isActive == true) return
-        _searching.value = true
+    private fun startDlnaDiscovery(restart: Boolean) {
+        if (restart) dlnaDiscovery?.cancel() else if (dlnaDiscovery?.isActive == true) return
+        _searching.value = sheets > 0
         dlnaDiscovery = scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val wifi = app.getSystemService(android.net.wifi.WifiManager::class.java)
             val lock = runCatching { wifi?.createMulticastLock("kevmusic-dlna")?.apply { acquire() } }.getOrNull()
@@ -129,7 +129,8 @@ object CastController {
                         dlnaDevices = found.map { Device(it.id, it.name, dlna = it, ip = runCatching { java.net.URI(it.avTransportUrl).host }.getOrNull()) }
                         publishDevices()
                     }
-                    kotlinx.coroutines.delay(4000)
+                    // Con la hoja abierta se busca seguido; para el botón de Inicio basta de vez en cuando
+                    kotlinx.coroutines.delay(if (sheets > 0) 4_000L else 30_000L)
                 }
             } finally {
                 runCatching { lock?.release() }
@@ -144,6 +145,8 @@ object CastController {
 
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
     private var localPlayer: androidx.media3.common.Player? = null
+    /** La TV volvió a empezar la misma canción (repetir una): para contar la reproducción. */
+    var onRepeated: (() -> Unit)? = null
     /** Canción a la que se movió el teléfono para seguir a la TV: ese cambio no se reenvía. */
     private var followingMediaId: String? = null
 
@@ -355,9 +358,17 @@ object CastController {
         publishStatus()
     }
 
-    /** Empieza a buscar dispositivos. false si este teléfono no tiene Google Play Services. */
-    fun startDiscovery(context: Context): Boolean {
+    /** Quién está buscando: la hoja de Dispositivos y el botón de Inicio pueden hacerlo a la vez. */
+    private var sheets = 0
+    private var watchers = 0
+
+    /**
+     * Empieza a buscar dispositivos. false si este teléfono no tiene Google Play Services.
+     * [passive]: solo para saber si hay alguno (botón de Inicio). Cada llamada necesita su [stopDiscovery].
+     */
+    fun startDiscovery(context: Context, passive: Boolean = false): Boolean {
         app = context.applicationContext
+        if (passive) watchers++ else sheets++
         return try {
             val manager = CastContext.getSharedInstance(app).sessionManager
             if (!listening) {
@@ -372,13 +383,15 @@ object CastController {
             // Sin Google Play Services, DLNA sigue funcionando
             TelemetryLogger.logError(app, "Cast", "No se pudo iniciar Cast", e)
             true
-        }.also { startDlnaDiscovery() }
+        }.also { startDlnaDiscovery(restart = !passive) }
     }
 
-    fun stopDiscovery() {
+    fun stopDiscovery(passive: Boolean = false) {
+        if (passive) watchers-- else sheets--
+        if (sheets == 0) _searching.value = false
+        if (sheets + watchers > 0) return
         runCatching { MediaRouter.getInstance(app).removeCallback(routeCallback) }
         dlnaDiscovery?.cancel()
-        _searching.value = false
     }
 
     const val PROTOCOL_CHROMECAST = "chromecast"
@@ -449,6 +462,7 @@ object CastController {
             },
             onSongChanged = { id -> scope.launch { followSong(id.toString()) } },
             onLost = { message -> scope.launch { fail(message) } },
+            onRepeated = { scope.launch { onRepeated?.invoke() } },
             onPlayMode = { previous, mode -> scope.launch { applyTvPlayMode(previous, mode) } }
         )
         dlna = session
@@ -495,10 +509,10 @@ object CastController {
 
     private fun load(session: CastSession, songs: List<AudioFile>, positionMs: Long) {
         val base = ensureServer() ?: return fail("No hay red local: conecta el teléfono al mismo Wi-Fi que el dispositivo")
-        val current = songs.firstOrNull()
+        val current = songs.firstOrNull() ?: return
         val items = songs.take(MAX_QUEUE).mapNotNull { queueItem(it, base) }.toTypedArray()
         if (items.isEmpty()) return fail("El Chromecast no admite el formato de esta canción")
-        val startsAtCurrent = current != null && queueItem(current, base) != null
+        val startsAtCurrent = queueItem(current, base) != null
         session.remoteMediaClient?.queueLoad(items, 0, MediaStatus.REPEAT_MODE_REPEAT_OFF, if (startsAtCurrent) positionMs else 0L, null)
             ?.setResultCallback { result ->
                 if (!result.status.isSuccess) {

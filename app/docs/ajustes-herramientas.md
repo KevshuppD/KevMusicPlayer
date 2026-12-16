@@ -41,3 +41,8 @@
 - **Año en ID3v2.4 y discos homónimos (15/12/2026):** el año va en `TDRC` (`setId3Year()`), no en `TYER`. `unifyAlbumNames` agrupa por álbum **y artista principal**.
 - **Orden de Herramientas y del cuadro de Normalizar (15/12/2026):** Normalizar va destacado y el resto en `ToolGroup` por tarea (Completar, Limpiar, Archivos, fuente del editor). El cuadro separa Cambios / Sin hallar / Ignoradas en pestañas y «Ignorar» es un botón con borde.
 - **Carpetas excluidas (15/12/2026):** en Ajustes solo se listan las excluidas; se eligen en `ExcludeFoldersDialog` (con buscador, se guarda al final). Listar todas bajo ese título parecía decir que todas lo estaban.
+
+- **Despertador con música (16/12/2026, `data/alarm/MusicAlarm.kt`, tarjeta `MusicAlarmCard` en Ajustes › Complementos):** `setAlarmClock` (`USE_EXACT_ALARM`) → `MusicAlarmReceiver` → `PlaybackService.ringAlarm()`. Lista manual o toda la biblioteca, solo archivos locales, `USAGE_ALARM` subiendo 60 s; al pausar vuelve a `USAGE_MEDIA`. Se reprograma al reiniciar y al actualizar. Al sonar, `AlarmActivity` (aviso con `fullScreenIntent`, sobre el bloqueo) permite apagar o posponer 10 min. `alarm_prefs` no entra en la copia de seguridad.
+- **Novedades de tus artistas (`data/NewReleases.kt`, `HomeNewReleases`):** lanzamientos de Deezer de los últimos 60 días de los 12 artistas más escuchados, caché de 24 h; solo con el modo bajo demanda listo.
+
+- **Descubrimiento semanal (16/12/2026, `data/WeeklyDiscovery.kt`):** primera tarjeta de "Hecho para ti", solo con bajo demanda listo. 30 canciones que no tienes, de artistas parecidos (`/artist/{id}/related`) a tus 8 más escuchados, 2 por artista; cambia el lunes y no repite (`discovery_prefs`).

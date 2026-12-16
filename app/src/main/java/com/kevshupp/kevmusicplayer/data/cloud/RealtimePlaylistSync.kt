@@ -25,6 +25,8 @@ import java.security.MessageDigest
 class RealtimePlaylistSync(
     private val context: Context,
     private val library: () -> List<AudioFile>,
+    /** Canciones bajo demanda sin descargar: también pueden estar en una lista. */
+    private val temporaries: () -> List<AudioFile>,
     private val onRemoteApplied: () -> Unit
 ) {
     private val firestore = FirebaseFirestore.getInstance()
@@ -94,6 +96,10 @@ class RealtimePlaylistSync(
     }
 
     fun onSongsAdded(name: String, songs: List<AudioFile>) {
+        // Sin sincronización activa (apagada o sin sesión) el cambio no llega a la nube y esta lo borraría al
+        // volver: la próxima vez se unen las listas en vez de reemplazarlas
+        if (uid == null) markUnmerged()
+        rememberKeys(songs)
         val keys = songs.map(::songKey).filter { it.isNotBlank() }
         if (keys.isEmpty()) return
         write(name) { ref ->
@@ -110,7 +116,9 @@ class RealtimePlaylistSync(
     }
 
     fun onSongsRemoved(name: String, songs: List<AudioFile>) {
-        val keys = songs.map(::songKey).filter { it.isNotBlank() }
+        val current = songs.map(::songKey).filter { it.isNotBlank() }
+        // También las claves antiguas de esas canciones: si queda una en la nube, el "me gusta" quitado vuelve
+        val keys = current + keyAliases(context).filterValues { it in current }.keys
         if (keys.isEmpty()) return
         write(name) { ref ->
             ref.set(
@@ -142,7 +150,7 @@ class RealtimePlaylistSync(
      */
     private fun migrateLocal(userId: String, snapshot: QuerySnapshot) {
         val remote = snapshot.documents.associateBy { it.getString("name").orEmpty() }
-        val byId = library().associateBy { it.id }
+        val byId = (library() + temporaries()).associateBy { it.id }
         val batch = firestore.batch()
         var writes = 0
         (prefs.getStringSet("playlist_names", emptySet()) ?: emptySet()).forEach { name ->
@@ -177,8 +185,10 @@ class RealtimePlaylistSync(
     private fun apply(snapshot: QuerySnapshot) {
         val songs = library()
         if (songs.isEmpty()) return
+        detectRenames(songs)
         val byKey = HashMap<String, MutableList<AudioFile>>()
         songs.forEach { byKey.getOrPut(songKey(it)) { ArrayList(1) } += it }
+        temporaries().forEach { byKey.getOrPut(songKey(it)) { ArrayList(1) } += it }
         val aliases = keyAliases(context)
         // Solo para el respaldo de artista desconocido: canciones por título
         val byTitle by lazy { songs.groupBy { songKey(it).substringAfter('|') } }
@@ -221,6 +231,42 @@ class RealtimePlaylistSync(
         onRemoteApplied()
     }
 
+    private fun markUnmerged() {
+        val editor = syncPrefs.edit()
+        syncPrefs.all.keys.filter { it.startsWith("realtime_playlists_") }.forEach { editor.putBoolean(it, false) }
+        editor.apply()
+    }
+
+    private fun rememberKeys(songs: List<AudioFile>) {
+        val editor = seenKeys().edit()
+        songs.forEach { editor.putString(it.id.toString(), songKey(it)) }
+        editor.apply()
+    }
+
+    private fun seenKeys() = context.getSharedPreferences("song_key_seen", Context.MODE_PRIVATE)
+
+    /**
+     * Una canción en una lista cambió de artista o título (editor de etiquetas, otra app...): la nube aún tiene
+     * la clave vieja y sin esto se caería de la lista. Se exige que coincida el artista o el título, por si
+     * MediaStore reutilizó el id para otra canción.
+     */
+    private fun detectRenames(songs: List<AudioFile>) {
+        val byId = songs.associateBy { it.id }
+        val inLists = (prefs.getStringSet("playlist_names", emptySet()) ?: emptySet())
+            .flatMap(::storedIds).distinct().mapNotNull { byId[it] }
+        val seen = seenKeys()
+        val changes = HashMap<String, String>()
+        inLists.forEach { song ->
+            val old = seen.getString(song.id.toString(), null) ?: return@forEach
+            val new = songKey(song)
+            if (old != new && (old.substringBefore('|') == new.substringBefore('|') || old.substringAfter('|') == new.substringAfter('|'))) {
+                changes[old] = new
+            }
+        }
+        recordKeyChanges(context, changes)
+        rememberKeys(inLists)
+    }
+
     private fun storedIds(name: String): List<Long> =
         (prefs.getString("playlist_$name", "") ?: "").split(",").mapNotNull { it.trim().toLongOrNull() }
 
@@ -241,7 +287,10 @@ class RealtimePlaylistSync(
         fun recordKeyChanges(context: Context, changes: Map<String, String>) {
             val real = changes.filter { (old, new) -> old.isNotBlank() && new.isNotBlank() && old != new }
             if (real.isEmpty()) return
-            val editor = context.getSharedPreferences(ALIAS_PREFS, Context.MODE_PRIVATE).edit()
+            val aliases = context.getSharedPreferences(ALIAS_PREFS, Context.MODE_PRIVATE)
+            val editor = aliases.edit()
+            // Encadenadas (A → B y ahora B → C): las que apuntaban a la vieja apuntan a la nueva
+            aliases.all.forEach { (key, value) -> real[value]?.let { editor.putString(key, it) } }
             real.forEach { (old, new) -> editor.putString(old, new) }
             editor.commit()
         }
