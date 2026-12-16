@@ -183,7 +183,7 @@ object OnDemandTracks {
         val saved = withContext(Dispatchers.IO) {
             if (storageMode(context) == STORAGE_LIBRARY) {
                 TelegramDownloadQueue.saveToMusicFolder(context, source, track).also { file ->
-                    val localId = TelegramDownloadQueue.scanFile(context, file)?.lastPathSegment?.toLongOrNull()
+                    val localId = scanAndTag(context, file, track)
                     if (localId != null) adoptLocalSong(context, track, file, localId)
                     withContext(Dispatchers.Main) { TelegramDownloadQueue.onSongSaved?.invoke() }
                 }
@@ -206,6 +206,19 @@ object OnDemandTracks {
         return saved
     }
 
+    /** Id en MediaStore del archivo recién guardado, ya con las etiquetas de Deezer (como la cola de descargas). */
+    private suspend fun scanAndTag(context: Context, file: File, track: DeezerTrack): Long? {
+        val uri = TelegramDownloadQueue.scanFile(context, file) ?: return null
+        try {
+            com.kevshupp.kevmusicplayer.data.LibraryNormalizer.tagDownloaded(context, uri, file, track)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            TelemetryLogger.logError(context, "OnDemand", "No se pudieron poner las etiquetas de ${track.link}", e)
+        }
+        return uri.lastPathSegment?.toLongOrNull()
+    }
+
     /**
      * La canción ya está en el teléfono: se le asegura una fila en Room (si la app está cerrada el escaneo
      * aún no la ha añadido; solo se inserta si falta) y se avisa al servicio para que cambie en la cola el
@@ -222,7 +235,7 @@ object OnDemandTracks {
                         duration = track.durationSec * 1000L,
                         uriString = "content://media/external/audio/media/$localId",
                         folderPath = file.parent.orEmpty(), folderName = file.parentFile?.name.orEmpty(),
-                        dateAdded = now / 1000, dateModified = now / 1000
+                        dateAdded = now / 1000, dateModified = 0 // 0: el próximo escaneo lee las etiquetas del archivo
                     )
                 )
             )
@@ -291,7 +304,7 @@ object OnDemandTracks {
                 val file = TelegramDownloadQueue.saveToMusicFolder(app, cached, track)
                 prefs(app).edit().putString("path_${track.id}", file.absolutePath).apply()
                 cached.delete()
-                val localId = TelegramDownloadQueue.scanFile(app, file)?.lastPathSegment?.toLongOrNull()
+                val localId = scanAndTag(app, file, track)
                 if (localId != null) adoptLocalSong(app, track, file, localId)
                 _statuses.update { it + (track.id to DownloadStatus.Done(file.absolutePath)) }
                 TelemetryLogger.logInfo(app, "OnDemand", "Guardada en la biblioteca ${track.artist} - ${track.title}")

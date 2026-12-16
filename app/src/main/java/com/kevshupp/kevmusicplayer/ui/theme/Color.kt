@@ -25,7 +25,7 @@ val OnPrimaryContainerDark = Color(0xFFFFD8E4)
 
 val SecondaryDark = Color(0xFFB388FF) // Luminous Violet
 val OnSecondaryDark = Color(0xFF310080)
-val SecondaryContainerDark = Color(0xFF4A00B5)
+val SecondaryContainerDark = Color(0xFF5E1A47)
 val OnSecondaryContainerDark = Color(0xFFE8DDFF)
 
 val TertiaryDark = Color(0xFF18FFFF) // Electric Cyan
@@ -34,10 +34,10 @@ val TertiaryContainerDark = Color(0xFF004F58)
 val OnTertiaryContainerDark = Color(0xFFCBF8FF)
 
 // Dark Theme Core Background and Surfaces
-val DarkBg = Color(0xFF08090F)
-val DarkSurface = Color(0xFF121422)
-val DarkSurfaceVariant = Color(0xFF1E2135)
-val DarkOnBg = Color(0xFFF0F1FA)
-val DarkOnSurface = Color(0xFFE1E2EC)
+val DarkBg = Color(0xFF14080F)
+val DarkSurface = Color(0xFF29101F)
+val DarkSurfaceVariant = Color(0xFF3D1A30)
+val DarkOnBg = Color(0xFFFBF0F6)
+val DarkOnSurface = Color(0xFFF2E2EC)
 val DarkCardBg = Color(0xFF1A1C2E)
 

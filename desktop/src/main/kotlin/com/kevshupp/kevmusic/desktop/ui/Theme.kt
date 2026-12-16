@@ -46,28 +46,28 @@ val Themes: List<Pair<String, String>> = listOf(
 
 fun isPixelTheme(theme: String) = theme == "pixel" || theme.startsWith("pixel_")
 
-private val DarkBg = Color(0xFF08090F)
-private val DarkSurface = Color(0xFF121422)
-private val DarkSurfaceVariant = Color(0xFF1E2135)
-private val DarkOnBg = Color(0xFFF0F1FA)
-private val DarkOnSurface = Color(0xFFE1E2EC)
-private val MutedDark = Color(0xFF9AA0B4)
+private val DarkBg = Color(0xFF14080F)
+private val DarkSurface = Color(0xFF29101F)
+private val DarkSurfaceVariant = Color(0xFF3D1A30)
+private val DarkOnBg = Color(0xFFFBF0F6)
+private val DarkOnSurface = Color(0xFFF2E2EC)
+private val MutedDark = Color(0xFFB4A0AC)
 
 fun colorSchemeFor(theme: String): ColorScheme = when (theme) {
     "cyberpunk_purpura" -> darkColorScheme(
         primary = Color(0xFFD000FF), onPrimary = Color(0xFF1A0033), secondary = Color(0xFFFF007F), tertiary = Color(0xFF00F0FF),
-        background = DarkBg, onBackground = DarkOnBg, surface = DarkSurface, onSurface = DarkOnSurface,
-        surfaceVariant = DarkSurfaceVariant, onSurfaceVariant = MutedDark, outline = Color(0xFF2B2F40)
+        background = Color(0xFF0F0620), onBackground = Color(0xFFF4EEFF), surface = Color(0xFF200F3F), onSurface = Color(0xFFEBE1FA),
+        surfaceVariant = Color(0xFF321B5C), onSurfaceVariant = Color(0xFFAB9CC4), outline = Color(0xFF432A70)
     )
     "petrol" -> darkColorScheme(
         primary = Color(0xFF00E5FF), onPrimary = Color(0xFF00363C), secondary = Color(0xFF80F1FF),
-        background = Color(0xFF040B0E), onBackground = Color(0xFFE0ECEF), surface = Color(0xFF0A1E24), onSurface = Color(0xFFE0ECEF),
-        surfaceVariant = Color(0xFF122C34), onSurfaceVariant = Color(0xFF8FA9B0), outline = Color(0xFF1E3D46)
+        background = Color(0xFF04141C), onBackground = Color(0xFFE0ECEF), surface = Color(0xFF0A2B39), onSurface = Color(0xFFE0ECEF),
+        surfaceVariant = Color(0xFF134052), onSurfaceVariant = Color(0xFF8FA9B0), outline = Color(0xFF1F5266)
     )
     "turquoise" -> darkColorScheme(
         primary = Color(0xFF00F5D4), onPrimary = Color(0xFF003830), secondary = Color(0xFF8FFFEF),
-        background = Color(0xFF020E0C), onBackground = Color(0xFFE0F7F4), surface = Color(0xFF071F1B), onSurface = Color(0xFFE0F7F4),
-        surfaceVariant = Color(0xFF0D322C), onSurfaceVariant = Color(0xFF8DB3AD), outline = Color(0xFF16443C)
+        background = Color(0xFF031812), onBackground = Color(0xFFE0F7F4), surface = Color(0xFF093329), onSurface = Color(0xFFE0F7F4),
+        surfaceVariant = Color(0xFF114A3D), onSurfaceVariant = Color(0xFF8DB3AD), outline = Color(0xFF1C5F4F)
     )
     "obsidian" -> darkColorScheme(
         primary = Color(0xFFFFFFFF), onPrimary = Color(0xFF000000), secondary = Color(0xFFB0B3C6),
@@ -173,7 +173,7 @@ fun colorSchemeFor(theme: String): ColorScheme = when (theme) {
     else -> darkColorScheme(
         primary = Color(0xFFFF4081), onPrimary = Color.White, secondary = Color(0xFFB388FF), tertiary = Color(0xFF18FFFF),
         background = DarkBg, onBackground = DarkOnBg, surface = DarkSurface, onSurface = DarkOnSurface,
-        surfaceVariant = DarkSurfaceVariant, onSurfaceVariant = MutedDark, outline = Color(0xFF2B2F40)
+        surfaceVariant = DarkSurfaceVariant, onSurfaceVariant = MutedDark, outline = Color(0xFF52283F)
     )
 }
 

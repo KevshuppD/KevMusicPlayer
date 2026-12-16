@@ -1410,7 +1410,7 @@ fun PlayerScreen(
             ModalBottomSheet(
                 onDismissRequest = { showMoreOptions = false },
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                containerColor = Color(0xFF161829),
+                containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor(),
                 dragHandle = { BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = 0.3f)) }
             ) {
                 LazyColumn(
@@ -1683,7 +1683,7 @@ fun PlayerScreen(
                         Text("Cerrar", color = Color.White.copy(alpha = 0.7f))
                     }
                 },
-                containerColor = Color(0xFF161829),
+                containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor(),
                 titleContentColor = Color.White,
                 textContentColor = Color.White
             )
@@ -2030,7 +2030,7 @@ fun PlayerScreen(
                         Text("Cancel", color = Color.White.copy(alpha = 0.6f))
                     }
                 },
-                containerColor = Color(0xFF161829),
+                containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor(),
                 titleContentColor = Color.White,
                 textContentColor = Color.White
             )

@@ -98,8 +98,8 @@ fun AddSongsToPlaylistDialog(
                     colors = TextFieldDefaults.colors(
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
-                        focusedContainerColor = Color(0xFF1E213A),
-                        unfocusedContainerColor = Color(0xFF1E213A),
+                        focusedContainerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogPanelColor(),
+                        unfocusedContainerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogPanelColor(),
                         focusedLabelColor = MaterialTheme.colorScheme.primary,
                         unfocusedLabelColor = Color.White.copy(alpha = 0.6f)
                     ),
@@ -285,6 +285,6 @@ fun AddSongsToPlaylistDialog(
                 Text("Listo", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             }
         },
-        containerColor = Color(0xFF161829)
+        containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor()
     )
 }

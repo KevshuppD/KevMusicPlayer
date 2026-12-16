@@ -379,7 +379,7 @@ fun MissingCoverFinderDialog(
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = Color(0xFF0F111A),
+            color = com.kevshupp.kevmusicplayer.ui.theme.dialogColor(),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
             modifier = Modifier
                 .fillMaxWidth(0.95f)
@@ -1257,7 +1257,7 @@ fun MissingCoverFinderDialog(
                     Text(getLocalized("Cerrar", "Close"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 }
             },
-            containerColor = Color(0xFF161926),
+            containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor(),
             shape = RoundedCornerShape(18.dp)
         )
     }

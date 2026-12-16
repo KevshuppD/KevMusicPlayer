@@ -40,12 +40,12 @@ private val CyberpunkPurpuraColorScheme = darkColorScheme(
     onTertiary = Color(0xFF00363C),
     tertiaryContainer = Color(0xFF004F58),
     onTertiaryContainer = Color(0xFFCBF8FF),
-    background = DarkBg,
-    onBackground = DarkOnBg,
-    surface = DarkSurface,
-    onSurface = DarkOnSurface,
-    surfaceVariant = DarkSurfaceVariant,
-    onSurfaceVariant = DarkOnSurface
+    background = Color(0xFF0F0620),
+    onBackground = Color(0xFFF4EEFF),
+    surface = Color(0xFF200F3F),
+    onSurface = Color(0xFFEBE1FA),
+    surfaceVariant = Color(0xFF321B5C),
+    onSurfaceVariant = Color(0xFFEBE1FA)
 )
 
 private val PetrolColorScheme = darkColorScheme(
@@ -55,11 +55,15 @@ private val PetrolColorScheme = darkColorScheme(
     onPrimaryContainer = Color(0xFFCBF8FF),
     secondary = Color(0xFF80F1FF),
     onSecondary = Color(0xFF00363A),
-    background = Color(0xFF040B0E),
+    secondaryContainer = Color(0xFF12505F),
+    onSecondaryContainer = Color(0xFFCBF8FF),
+    tertiary = Color(0xFFFFB86B),
+    onTertiary = Color(0xFF3D2100),
+    background = Color(0xFF04141C),
     onBackground = Color(0xFFE0ECEF),
-    surface = Color(0xFF0A1E24),
+    surface = Color(0xFF0A2B39),
     onSurface = Color(0xFFE0ECEF),
-    surfaceVariant = Color(0xFF122C34),
+    surfaceVariant = Color(0xFF134052),
     onSurfaceVariant = Color(0xFFE0ECEF)
 )
 
@@ -100,11 +104,15 @@ private val TurquoiseColorScheme = darkColorScheme(
     onPrimaryContainer = Color(0xFFB3FFF5),
     secondary = Color(0xFF8FFFEF),
     onSecondary = Color(0xFF003830),
-    background = Color(0xFF020E0C),
+    secondaryContainer = Color(0xFF0F5244),
+    onSecondaryContainer = Color(0xFFB3FFF5),
+    tertiary = Color(0xFFC6FF6B),
+    onTertiary = Color(0xFF203600),
+    background = Color(0xFF031812),
     onBackground = Color(0xFFE0F7F4),
-    surface = Color(0xFF071F1B),
+    surface = Color(0xFF093329),
     onSurface = Color(0xFFE0F7F4),
-    surfaceVariant = Color(0xFF0D322C),
+    surfaceVariant = Color(0xFF114A3D),
     onSurfaceVariant = Color(0xFFE0F7F4)
 )
 

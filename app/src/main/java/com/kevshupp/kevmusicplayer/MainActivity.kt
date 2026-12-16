@@ -216,6 +216,8 @@ sealed interface Screen : NavKey {
     @Serializable
     data object Library : Screen
     @Serializable
+    data object Search : Screen
+    @Serializable
     data class Player(val fileId: Long) : Screen
     @Serializable
     data object Settings : Screen
@@ -236,7 +238,7 @@ fun AppNavigation() {
 
     val switchToTab: (Screen) -> Unit = { newScreen ->
         if (backStack.lastOrNull() != newScreen) {
-            val homeOrLibIndex = backStack.indexOfFirst { it is Screen.Home || it is Screen.Library }
+            val homeOrLibIndex = backStack.indexOfFirst { it is Screen.Home || it is Screen.Library || it is Screen.Search }
             if (homeOrLibIndex != -1) {
                 (backStack as MutableList<NavKey>)[homeOrLibIndex] = newScreen as NavKey
                 while (backStack.size > homeOrLibIndex + 1) {
@@ -367,6 +369,9 @@ fun AppNavigation() {
                         onNavigateToLibrary = {
                             switchToTab(Screen.Library)
                         },
+                        onNavigateToSearch = {
+                            switchToTab(Screen.Search)
+                        },
                         viewModel = viewModel,
                         isActive = backStack.lastOrNull() == Screen.Home
                     )
@@ -413,10 +418,54 @@ fun AppNavigation() {
                         onNavigateToHome = {
                             switchToTab(Screen.Home)
                         },
+                        onNavigateToSearch = {
+                            switchToTab(Screen.Search)
+                        },
                         enabledTabs = viewModel.enabledTabs.value,
                         sortBy = viewModel.sortBy.value,
                         viewModel = viewModel,
                         isActive = backStack.lastOrNull() == Screen.Library
+                    )
+                }
+                entry<Screen.Search>(
+                    metadata = ListDetailSceneStrategy.listPane(
+                        detailPlaceholder = {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text("Select a song to start playing")
+                            }
+                        }
+                    )
+                ) {
+                    com.kevshupp.kevmusicplayer.ui.screens.SearchScreen(
+                        audioFiles = viewModel.localAudioFiles,
+                        player = viewModel.browser.value,
+                        viewModel = viewModel,
+                        onFileClick = { file, customQueue ->
+                            viewModel.playFile(file, customQueue)
+                            if (backStack.none { it is Screen.Player && it.fileId == file.id }) {
+                                backStack.add(Screen.Player(file.id))
+                            }
+                        },
+                        onMiniPlayerClick = {
+                            val currentId = viewModel.browser.value?.currentMediaItem?.mediaId?.toLongOrNull() ?: 0L
+                            if (backStack.none { it is Screen.Player && it.fileId == currentId }) {
+                                backStack.add(Screen.Player(currentId))
+                            }
+                        },
+                        onOpenLibrary = { type, name ->
+                            viewModel.requestedTab.value = type + "s"
+                            viewModel.requestedSubViewType.value = type
+                            viewModel.requestedSubViewName.value = name
+                            viewModel.returnToSearchOnDetailBack.value = true
+                            viewModel.returnToHomeScreenOnDetailBack.value = false
+                            viewModel.returnToPlayerOnDetailBack.value = false
+                            switchToTab(Screen.Library)
+                        },
+                        onTabSelected = { tab ->
+                            if (tab == "home") switchToTab(Screen.Home)
+                            else if (tab == "library") switchToTab(Screen.Library)
+                        },
+                        isActive = backStack.lastOrNull() == Screen.Search
                     )
                 }
                 entry<Screen.Settings> {
@@ -449,6 +498,7 @@ fun AppNavigation() {
                             viewModel.requestedTab.value = "Artists"
                             viewModel.requestedSubViewType.value = "Artist"
                             viewModel.returnToPlayerOnDetailBack.value = true
+                            viewModel.returnToSearchOnDetailBack.value = false
                             viewModel.returnToHomeScreenOnDetailBack.value = false
                             viewModel.requestedSubViewName.value = artistName
                             if (backStack.lastOrNull() is Screen.Player) {
@@ -460,6 +510,7 @@ fun AppNavigation() {
                             viewModel.requestedTab.value = "Albums"
                             viewModel.requestedSubViewType.value = "Album"
                             viewModel.returnToPlayerOnDetailBack.value = true
+                            viewModel.returnToSearchOnDetailBack.value = false
                             viewModel.returnToHomeScreenOnDetailBack.value = false
                             viewModel.requestedSubViewName.value = albumName
                             if (backStack.lastOrNull() is Screen.Player) {
@@ -482,7 +533,7 @@ fun AppNavigation() {
 
         var isFirstRun by remember { mutableStateOf(settingsPrefs.getBoolean("is_first_run", true)) }
         val permissionsGranted = checkInitialPermissions(context)
-        val hasMainScreen = backStack.any { it is Screen.Library || it is Screen.Home }
+        val hasMainScreen = backStack.any { it is Screen.Library || it is Screen.Home || it is Screen.Search }
         val showOnboarding = isFirstRun && permissionsGranted && hasMainScreen
 
         if (showOnboarding) {

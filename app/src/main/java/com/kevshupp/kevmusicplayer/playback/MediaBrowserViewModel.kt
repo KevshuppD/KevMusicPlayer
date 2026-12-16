@@ -168,6 +168,9 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
     val requestedSubViewType = mutableStateOf<String?>(null)
     val requestedSubViewName = mutableStateOf<String?>(null)
     val returnToHomeScreenOnDetailBack = mutableStateOf(false)
+    /** Artista, álbum o lista abiertos desde el buscador: atrás vuelve a él, con el mismo texto. */
+    val returnToSearchOnDetailBack = mutableStateOf(false)
+    val searchScreenQuery = mutableStateOf("")
     /** Artista o álbum abierto desde el reproductor: atrás vuelve al reproductor (LibraryScreen.navigateBack). */
     val returnToPlayerOnDetailBack = mutableStateOf(false)
 

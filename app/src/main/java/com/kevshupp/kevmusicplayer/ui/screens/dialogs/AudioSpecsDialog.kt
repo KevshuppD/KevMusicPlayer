@@ -65,7 +65,7 @@ fun AudioSpecsDialog(
                 Text(getLocalized("Cerrar", "Close"), fontWeight = FontWeight.Bold)
             }
         },
-        containerColor = Color(0xFF161829),
+        containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor(),
         titleContentColor = Color.White,
         textContentColor = Color.White
     )

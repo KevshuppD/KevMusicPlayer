@@ -73,7 +73,7 @@ fun ClipHistoryDialog(
         Column(
             Modifier
                 .fillMaxSize()
-                .background(Color(0xFF0A0B10))
+                .background(com.kevshupp.kevmusicplayer.ui.theme.dialogColor())
                 .systemBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
@@ -160,7 +160,7 @@ fun ClipHistoryDialog(
             val file = ClipHistory.videoFile(context, entry)
             AlertDialog(
                 onDismissRequest = { selected = null },
-                containerColor = Color(0xFF181A28),
+                containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor(),
                 title = {
                     Column {
                         Text(entry.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -196,7 +196,7 @@ fun ClipHistoryDialog(
         toDelete?.let { list ->
             AlertDialog(
                 onDismissRequest = { toDelete = null },
-                containerColor = Color(0xFF181A28),
+                containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor(),
                 title = { Text(if (list.size == 1) "Eliminar video" else "Eliminar ${list.size} videos", color = Color.White, fontWeight = FontWeight.Bold) },
                 text = {
                     Text(

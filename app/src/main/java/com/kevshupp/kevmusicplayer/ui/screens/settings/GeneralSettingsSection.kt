@@ -88,17 +88,24 @@ fun GeneralSettingsSection(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
             ) {
                 val themes = listOf(
-                    Triple("cyberpunk", getLocalized("Cyberpunk Rosa", "Cyberpunk Pink"), getLocalized("Vibrante tono rosa neón y púrpura", "Vibrant neon pink and purple style")),
-                    Triple("cyberpunk_purpura", getLocalized("Cyberpunk Púrpura", "Cyberpunk Purple"), getLocalized("Vibrante tono púrpura eléctrico y rosa", "Vibrant electric purple and neon pink style")),
-                    Triple("petrol", getLocalized("Azul Petróleo", "Petrol Blue"), getLocalized("Sofisticado azul petróleo y cian minimalista", "Sophisticated petrol blue and clean cyan")),
-                    Triple("turquoise", getLocalized("Turquesa", "Turquoise"), getLocalized("Estilo turquesa y verde menta refrescante", "Refreshing turquoise and mint green style")),
-                    Triple("obsidian", getLocalized("Obsidiana Oscuro", "Deep Obsidian"), getLocalized("Fondo negro puro de alto contraste (AMOLED)", "Pure black background with high contrast (AMOLED)")),
-                    Triple("monochrome", getLocalized("Blanco y Negro", "Monochrome"), getLocalized("Elegante diseño minimalista en escala de grises", "Elegant minimalist grayscale design")),
-                    Triple("pixel", getLocalized("Pixel Retro", "Pixel Retro"), getLocalized("Letra pixelada y paletas de consolas retro", "Pixel font and retro console palettes"))
+                    "cyberpunk" to getLocalized("Cyberpunk Rosa", "Cyberpunk Pink"),
+                    "cyberpunk_purpura" to getLocalized("Cyberpunk Púrpura", "Cyberpunk Purple"),
+                    "petrol" to getLocalized("Azul Petróleo", "Petrol Blue"),
+                    "turquoise" to getLocalized("Turquesa", "Turquoise"),
+                    "obsidian" to getLocalized("Obsidiana", "Obsidian"),
+                    "monochrome" to getLocalized("Blanco y Negro", "Monochrome")
                 )
+                // Cada paleta de Pixel Retro es un tema más (su propia clave de `app_theme`)
+                val pixelThemes = PixelPalettes.map { it.key to getLocalized(it.nameEs, it.nameEn) }
+                val select: (String) -> Unit = { tag ->
+                    onThemeSelected(tag)
+                    settingsPrefs.edit().putString("app_theme", tag).apply()
+                }
 
                 // Plegable: la lista de temas ocupaba media pantalla; cerrada muestra solo el tema actual
-                val current = themes.firstOrNull { (tag, _, _) -> if (tag == "pixel") isPixelTheme(selectedTheme) else selectedTheme == tag }
+                val currentName = themes.firstOrNull { it.first == selectedTheme }?.second
+                    ?: if (isPixelTheme(selectedTheme)) "Pixel Retro · " + pixelPalette(selectedTheme).let { getLocalized(it.nameEs, it.nameEn) }
+                    else themes.first().second
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
@@ -111,7 +118,7 @@ fun GeneralSettingsSection(
                     )
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(current?.second ?: selectedTheme, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                        Text(currentName, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                         Text(
                             if (themesExpanded) getLocalized("Toca para cerrar", "Tap to collapse") else getLocalized("Toca para cambiar el tema", "Tap to change the theme"),
                             fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
@@ -123,75 +130,15 @@ fun GeneralSettingsSection(
                     )
                 }
 
-                if (themesExpanded) themes.forEachIndexed { index, (tag, name, desc) ->
-                    // Pixel Retro agrupa sus paletas (pixel, pixel_gameboy…): elegirlo de nuevo no cambia la paleta
-                    val isSelected = if (tag == "pixel") isPixelTheme(selectedTheme) else selectedTheme == tag
-                    fun select() {
-                        if (tag == "pixel" && isSelected) return
-                        onThemeSelected(tag)
-                        settingsPrefs.edit().putString("app_theme", tag).apply()
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { select() }
-                            .padding(horizontal = 16.dp, vertical = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(
-                            selected = isSelected,
-                            onClick = { select() },
-                            colors = RadioButtonDefaults.colors(
-                                selectedColor = MaterialTheme.colorScheme.primary
-                            )
-                        )
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = name,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = desc,
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                            )
-                        }
-
-                        // Visual Indicator Badge of theme colors
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp, 20.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(
-                                    when (tag) {
-                                        "cyberpunk_purpura" -> Brush.horizontalGradient(listOf(Color(0xFF0C0514), Color(0xFFD000FF)))
-                                        "petrol" -> Brush.horizontalGradient(listOf(Color(0xFF0A1E24), Color(0xFF00E5FF)))
-                                        "obsidian" -> Brush.horizontalGradient(listOf(Color(0xFF0E0E0E), Color(0xFFFFFFFF)))
-                                        "turquoise" -> Brush.horizontalGradient(listOf(Color(0xFF071F1B), Color(0xFF00F5D4)))
-                                        "monochrome" -> Brush.horizontalGradient(listOf(Color(0xFF000000), Color(0xFFFFFFFF)))
-                                        "pixel" -> Brush.horizontalGradient(pixelPalette(selectedTheme).swatch)
-                                        else -> Brush.horizontalGradient(listOf(Color(0xFF121422), Color(0xFFFF4081)))
-                                    }
-                                )
-                        )
-                    }
-
-                    if (tag == "pixel" && isSelected) {
-                        PixelPaletteChooser(selectedTheme, getLocalized) { key ->
-                            onThemeSelected(key)
-                            settingsPrefs.edit().putString("app_theme", key).apply()
-                        }
-                    }
-
-                    if (index < themes.lastIndex) {
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
-                    }
+                if (themesExpanded) {
+                    ThemeGrid(themes, selectedTheme, select)
+                    Text(
+                        "Pixel Retro",
+                        fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        modifier = Modifier.padding(start = 8.dp, top = 10.dp, bottom = 2.dp)
+                    )
+                    ThemeGrid(pixelThemes, selectedTheme, select)
                 }
             }
         }
@@ -346,6 +293,49 @@ fun GeneralSettingsSection(
                     modifier = Modifier.padding(vertical = 12.dp)
                 )
 
+                // Buscador unificado: botón "Buscar" en la barra inferior (BottomNavBar lee la clave)
+                var unifiedSearch by remember { mutableStateOf(settingsPrefs.getBoolean("unified_search", false)) }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                    }
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = getLocalized("Buscador unificado", "Unified search"),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = getLocalized(
+                                "Añade Buscar en la barra inferior: canciones, artistas, álbumes y listas en una sola lista.",
+                                "Adds Search to the bottom bar: songs, artists, albums and playlists in a single list."
+                            ),
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                        )
+                    }
+                    Switch(
+                        checked = unifiedSearch,
+                        onCheckedChange = {
+                            unifiedSearch = it
+                            settingsPrefs.edit().putBoolean("unified_search", it).apply()
+                        }
+                    )
+                }
+
+                HorizontalDivider(
+                    color = settingsDividerColor(),
+                    modifier = Modifier.padding(vertical = 12.dp)
+                )
+
                 // Tarjetas y Paneles
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -466,7 +456,7 @@ fun GeneralSettingsSection(
             Card(
                 shape = RoundedCornerShape(28.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = Color(0xFF161829)
+                    containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor()
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1030,44 +1020,55 @@ fun GeneralSettingsSection(
 }
 
 
-/** Paletas de Pixel Retro: una muestra de 4 colores por paleta, en cuadritos (sin redondear) como píxeles. */
+/** Temas en cuadritos de tres en tres: cada uno es una miniatura con los colores reales del tema. */
 @Composable
-private fun PixelPaletteChooser(selected: String, getLocalized: (String, String) -> String, onSelect: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(start = 56.dp, end = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            getLocalized("Paleta", "Palette"),
-            fontSize = 12.sp, fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-        )
-        PixelPalettes.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { palette ->
-                    val active = palette.key == selected
+private fun ThemeGrid(themes: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        themes.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth()) {
+                row.forEach { (key, name) ->
+                    val scheme = com.kevshupp.kevmusicplayer.ui.theme.appColorScheme(key)
+                    val active = key == selected
+                    // Las paletas pixel, con esquinas casi rectas
+                    val shape = RoundedCornerShape(if (isPixelTheme(key)) 4.dp else 14.dp)
                     Column(
-                        Modifier.weight(1f)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f))
-                            .border(
-                                if (active) 2.dp else 1.dp,
-                                if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
-                                RoundedCornerShape(4.dp)
-                            )
-                            .clickable { onSelect(palette.key) }
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { onSelect(key) }.padding(5.dp)
                     ) {
-                        Row(Modifier.height(14.dp).fillMaxWidth()) {
-                            palette.swatch.forEach { c -> Box(Modifier.weight(1f).fillMaxHeight().background(c)) }
+                        Column(
+                            verticalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(58.dp)
+                                .clip(shape)
+                                .background(scheme.background)
+                                .border(
+                                    if (active) 2.dp else 1.dp,
+                                    if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f),
+                                    shape
+                                )
+                                .padding(8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(16.dp).clip(shape).background(scheme.primary))
+                                Spacer(Modifier.width(4.dp))
+                                Box(Modifier.size(10.dp).clip(shape).background(scheme.secondary))
+                                Spacer(Modifier.weight(1f))
+                                if (active) Icon(Icons.Rounded.CheckCircle, null, tint = scheme.primary, modifier = Modifier.size(16.dp))
+                            }
+                            Box(Modifier.fillMaxWidth().height(12.dp).clip(shape).background(scheme.surface))
                         }
                         Text(
-                            getLocalized(palette.nameEs, palette.nameEn),
-                            fontSize = 13.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            name,
+                            fontSize = 11.sp, lineHeight = 14.sp, maxLines = 2,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                             color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1
+                            modifier = Modifier.padding(top = 4.dp)
                         )
                     }
                 }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }

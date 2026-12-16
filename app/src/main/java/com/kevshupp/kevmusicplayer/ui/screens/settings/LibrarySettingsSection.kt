@@ -1323,7 +1323,7 @@ fun LibrarySettingsSection(
                         DropdownMenu(
                             expanded = showRestoreOptions,
                             onDismissRequest = { showRestoreOptions = false },
-                            containerColor = if (MaterialTheme.colorScheme.background == Color.White) MaterialTheme.colorScheme.surfaceVariant else Color(0xFF1E213A)
+                            containerColor = if (MaterialTheme.colorScheme.background == Color.White) MaterialTheme.colorScheme.surfaceVariant else com.kevshupp.kevmusicplayer.ui.theme.dialogPanelColor()
                         ) {
                             DropdownMenuItem(
                                 text = { 
@@ -1476,7 +1476,7 @@ fun LibrarySettingsSection(
                         DropdownMenu(
                             expanded = showAutoBackupMenu,
                             onDismissRequest = { showAutoBackupMenu = false },
-                            containerColor = if (MaterialTheme.colorScheme.background == Color.White) MaterialTheme.colorScheme.surfaceVariant else Color(0xFF1E213A)
+                            containerColor = if (MaterialTheme.colorScheme.background == Color.White) MaterialTheme.colorScheme.surfaceVariant else com.kevshupp.kevmusicplayer.ui.theme.dialogPanelColor()
                         ) {
                             DropdownMenuItem(
                                 text = { Text(getLocalized("Desactivado", "Off"), color = settingsTextColor()) },
@@ -1937,7 +1937,7 @@ fun LibrarySettingsSection(
                     Text(getLocalized("Cancelar", "Cancel"), color = settingsTextMutedColor())
                 }
             },
-            containerColor = if (MaterialTheme.colorScheme.background == Color.White) MaterialTheme.colorScheme.surfaceVariant else Color(0xFF1E213A)
+            containerColor = if (MaterialTheme.colorScheme.background == Color.White) MaterialTheme.colorScheme.surfaceVariant else com.kevshupp.kevmusicplayer.ui.theme.dialogPanelColor()
         )
     }
 

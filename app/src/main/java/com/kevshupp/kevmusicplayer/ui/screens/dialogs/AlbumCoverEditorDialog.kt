@@ -445,7 +445,7 @@ fun AlbumCoverEditorDialog(
                 Text(getLocalized("Cancelar", "Cancel"), color = Color.White.copy(alpha = 0.6f))
             }
         },
-        containerColor = Color(0xFF161829),
+        containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor(),
         titleContentColor = Color.White,
         textContentColor = Color.White
     )

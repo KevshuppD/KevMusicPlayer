@@ -45,4 +45,18 @@ class ArtistSplitterTest {
         assertTrue(s.matches("Polima WestCoast, Pablo Chill-E", "Pablo Chill-E"))
         assertEquals(listOf("Earth, Wind & Fire"), s.split("Earth, Wind & Fire"))
     }
+
+    @Test fun grupoConYSigueEnteroAcompanado() {
+        val s = ArtistSplitter(listOf("Kidd Voodoo", "Macha Y El Bloque Depresivo", "Kidd Voodoo, Macha Y El Bloque Depresivo"))
+        assertEquals(listOf("Kidd Voodoo", "Macha Y El Bloque Depresivo"), s.split("Kidd Voodoo, Macha Y El Bloque Depresivo"))
+        assertEquals(listOf("Macha Y El Bloque Depresivo"), s.split("Macha Y El Bloque Depresivo"))
+    }
+
+    @Test fun nombresDeDeezerMandan() {
+        val names = listOf("Kidd Voodoo", "Macha Y El Bloque Depresivo")
+        assertEquals(names, ArtistSplitter.splitByNames("Kidd Voodoo, Macha Y El Bloque Depresivo", names))
+        assertEquals(listOf("Simon & Garfunkel"), ArtistSplitter.splitByNames("Simon & Garfunkel", listOf("Simon & Garfunkel")))
+        // Si el archivo nombra a alguien que Deezer no lista, no se toca
+        assertEquals(null, ArtistSplitter.splitByNames("Kidd Voodoo, Otro", names))
+    }
 }

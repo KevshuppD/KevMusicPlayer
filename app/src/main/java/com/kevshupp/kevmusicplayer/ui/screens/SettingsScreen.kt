@@ -377,17 +377,8 @@ fun SettingsScreen(
         MaterialTheme.colorScheme
     }
 
-    val backgroundBrush = remember(isMonochrome) {
-        if (isMonochrome) {
-            Brush.verticalGradient(
-                colors = listOf(Color(0xFFFFFFFF), Color(0xFFFFFFFF))
-            )
-        } else {
-            Brush.verticalGradient(
-                colors = listOf(Color(0xFF121422), Color(0xFF08090F))
-            )
-        }
-    }
+    // Mismo degradado que Inicio y Biblioteca
+    val backgroundBrush = Brush.verticalGradient(listOf(localColorScheme.surface, localColorScheme.background))
 
     // Dynamic stats summary
     val totalSongs = viewModel.localAudioFiles.size
@@ -406,6 +397,12 @@ fun SettingsScreen(
                 description = getLocalized("Efecto Glassmorphism translúcido en barra y tarjetas", "Translucent glassmorphism effect on bar and cards"),
                 categoryKey = "general",
                 icon = Icons.Rounded.BlurOn
+            ),
+            SettingSearchItem(
+                title = getLocalized("Buscador unificado", "Unified search"),
+                description = getLocalized("Botón Buscar en la barra inferior", "Search button in the bottom bar"),
+                categoryKey = "general",
+                icon = Icons.Rounded.Search
             ),
             SettingSearchItem(
                 title = getLocalized("Personalizar Reproductor", "Customize Player"),
@@ -569,7 +566,7 @@ fun SettingsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(if (isMonochrome) Color(0xFFFFFFFF) else Color(0xFF121422))
+                        .background(MaterialTheme.colorScheme.surface)
                 ) {
                     TopAppBar(
                         title = {

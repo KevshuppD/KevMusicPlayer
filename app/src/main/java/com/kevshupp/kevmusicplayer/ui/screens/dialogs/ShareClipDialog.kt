@@ -385,7 +385,7 @@ fun ShareClipDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF0A0B10))
+                .background(com.kevshupp.kevmusicplayer.ui.theme.dialogColor())
                 .systemBarsPadding()
         ) {
             Column(
@@ -481,7 +481,7 @@ fun ShareClipDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF161824))
+                        .background(com.kevshupp.kevmusicplayer.ui.theme.dialogColor())
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -517,7 +517,7 @@ fun ShareClipDialog(
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF161824))
+                                .background(com.kevshupp.kevmusicplayer.ui.theme.dialogColor())
                                 .padding(2.dp)
                         ) {
                             val tabs = buildList {
@@ -556,7 +556,7 @@ fun ShareClipDialog(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(Color(0xFF161824))
+                                        .background(com.kevshupp.kevmusicplayer.ui.theme.dialogColor())
                                         .clickable { clearLyricSelection() }
                                         .padding(horizontal = 8.dp, vertical = 4.dp)
                                 ) {
@@ -590,7 +590,7 @@ fun ShareClipDialog(
                         .fillMaxWidth()
                         .height(210.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF141624))
+                        .background(com.kevshupp.kevmusicplayer.ui.theme.dialogColor())
                         .padding(8.dp)
                 ) {
                     if (selectedTab == 0 && parsedLyrics.isNotEmpty()) {
@@ -834,7 +834,7 @@ fun ShareClipDialog(
                             .fillMaxWidth()
                             .height(262.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(Color(0xFF141624))
+                            .background(com.kevshupp.kevmusicplayer.ui.theme.dialogColor())
                             .verticalScroll(rememberScrollState())
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1091,7 +1091,7 @@ fun ShareClipDialog(
             var tempDedication by remember { mutableStateOf(dedicationText) }
             AlertDialog(
                 onDismissRequest = { showDedicationDialog = false },
-                containerColor = Color(0xFF181A28),
+                containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor(),
                 shape = RoundedCornerShape(20.dp),
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {

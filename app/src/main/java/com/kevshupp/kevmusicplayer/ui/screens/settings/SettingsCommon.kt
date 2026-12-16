@@ -114,7 +114,7 @@ fun SettingsInfoButton(
         AlertDialog(
             onDismissRequest = { showDialog = false },
             shape = RoundedCornerShape(24.dp),
-            containerColor = if (isMonochrome) MaterialTheme.colorScheme.surfaceVariant else Color(0xFF1E213A),
+            containerColor = if (isMonochrome) MaterialTheme.colorScheme.surfaceVariant else com.kevshupp.kevmusicplayer.ui.theme.dialogPanelColor(),
             icon = {
                 Box(
                     modifier = Modifier

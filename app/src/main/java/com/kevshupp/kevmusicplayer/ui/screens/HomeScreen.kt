@@ -47,6 +47,7 @@ fun HomeScreen(
     onMiniPlayerClick: () -> Unit,
     onSettingsClick: () -> Unit,
     onNavigateToLibrary: () -> Unit,
+    onNavigateToSearch: () -> Unit = {},
     viewModel: MediaBrowserViewModel? = null,
     onShuffleClick: ((List<AudioFile>?, AudioFile?) -> Unit)? = null,
     isActive: Boolean = true,
@@ -512,6 +513,8 @@ fun HomeScreen(
             onTabSelected = { tab ->
                 if (tab == "library") {
                     onNavigateToLibrary()
+                } else if (tab == "search") {
+                    onNavigateToSearch()
                 }
             },
             modifier = Modifier.align(Alignment.BottomCenter)

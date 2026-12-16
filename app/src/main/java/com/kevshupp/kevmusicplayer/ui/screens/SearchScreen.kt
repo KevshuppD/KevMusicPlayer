@@ -1,0 +1,515 @@
+package com.kevshupp.kevmusicplayer.ui.screens
+
+import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.media3.common.Player
+import coil.compose.SubcomposeAsyncImage
+import com.kevshupp.kevmusicplayer.data.ArtistSplitter
+import com.kevshupp.kevmusicplayer.data.AudioFile
+import com.kevshupp.kevmusicplayer.data.LibraryNormalizer
+import com.kevshupp.kevmusicplayer.data.telegram.DeezerAlbum
+import com.kevshupp.kevmusicplayer.playback.MediaBrowserViewModel
+import com.kevshupp.kevmusicplayer.ui.screens.dialogs.TagEditorDialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+
+private enum class SearchFilter(val es: String, val en: String) {
+    ALL("Todo", "All"), SONGS("Canciones", "Songs"), ARTISTS("Artistas", "Artists"),
+    ALBUMS("Álbumes", "Albums"), PLAYLISTS("Listas", "Playlists")
+}
+
+/** Un resultado de la lista mezclada. [score] es qué tan bien responde al texto; [plays] desempata lo tuyo. */
+private sealed class Hit(val filter: SearchFilter, val key: String, val score: Int, val plays: Int, val online: Boolean) {
+    class Song(val song: AudioFile, score: Int) : Hit(SearchFilter.SONGS, "s${song.id}", score, song.playCount, false)
+    class Artist(val name: String, val songs: Int, score: Int, plays: Int) : Hit(SearchFilter.ARTISTS, "ar$name", score, plays, false)
+    class Album(val name: String, val artist: String, val cover: String, score: Int, plays: Int) : Hit(SearchFilter.ALBUMS, "al$name", score, plays, false)
+    class Playlist(val name: String, val songs: Int, score: Int) : Hit(SearchFilter.PLAYLISTS, "p$name", score, 0, false)
+    class OnlineSong(val track: com.kevshupp.kevmusicplayer.data.telegram.DeezerTrack, score: Int) : Hit(SearchFilter.SONGS, "os${track.id}", score, 0, true)
+    class OnlineArtist(val artist: com.kevshupp.kevmusicplayer.data.telegram.DeezerArtist, score: Int) : Hit(SearchFilter.ARTISTS, "oar${artist.id}", score, 0, true)
+    class OnlineAlbum(val album: DeezerAlbum, score: Int) : Hit(SearchFilter.ALBUMS, "oal${album.id}", score, 0, true)
+}
+
+private fun plain(text: String) = text.stripAccents().lowercase().trim()
+
+/** 3 exacto, 2 empieza igual, 1 contiene todas las palabras, 0 nada. Los textos llegan ya por [plain]. */
+private fun matchScore(q: String, words: List<String>, name: String, by: String): Int {
+    val full = "$by $name".trim()
+    return when {
+        name == q || full == q || "$name $by" == q -> 3
+        name.startsWith(q) || full.startsWith(q) -> 2
+        words.all { it in full } -> 1
+        else -> 0
+    }
+}
+
+private val spaces = Regex("\\s+")
+
+private fun localHits(
+    files: List<AudioFile>, splitter: ArtistSplitter, playlists: List<Pair<String, Int>>,
+    searchIndex: Map<Long, String>?, query: String
+): List<Hit> {
+    val q = plain(query)
+    if (q.isEmpty()) return emptyList()
+    val words = q.split(spaces)
+    fun score(name: String, by: String = "") = matchScore(q, words, plain(name), plain(by))
+
+    val hits = mutableListOf<Hit>()
+    files.forEach { song ->
+        // El índice ya trae título, artista, álbum y género sin tildes: descarta rápido
+        val text = searchIndex?.get(song.id) ?: plain("${song.title} ${song.artist} ${song.album} ${song.genre}")
+        if (words.all { text.contains(it, ignoreCase = true) }) hits += Hit.Song(song, score(song.title, song.artist))
+    }
+    files.flatMap { f -> splitter.split(f.artist).map { it to f } }.groupBy({ it.first }, { it.second }).forEach { (name, songs) ->
+        val s = score(name)
+        if (s > 0) hits += Hit.Artist(name, songs.size, s, songs.sumOf { it.playCount })
+    }
+    files.groupBy { LibraryNormalizer.albumKey(it.album) }.values.forEach { songs ->
+        val name = songs.first().album
+        if (LibraryNormalizer.isUnknown(name)) return@forEach
+        val artist = splitter.primary(songs.first().artist)
+        val s = score(name, artist)
+        if (s > 0) hits += Hit.Album(name, artist, songs.first().uriString, s, songs.sumOf { it.playCount })
+    }
+    playlists.forEach { (name, size) ->
+        val s = score(name)
+        if (s > 0) hits += Hit.Playlist(name, size, s)
+    }
+    return hits
+}
+
+private object RecentSearches {
+    private const val KEY = "recent"
+    private fun prefs(context: Context) = context.getSharedPreferences("search_prefs", Context.MODE_PRIVATE)
+
+    fun load(context: Context): List<String> = runCatching {
+        val a = JSONArray(prefs(context).getString(KEY, "[]"))
+        (0 until a.length()).map { a.getString(it) }
+    }.getOrDefault(emptyList())
+
+    fun save(context: Context, list: List<String>) =
+        prefs(context).edit().putString(KEY, JSONArray(list).toString()).apply()
+}
+
+/**
+ * Buscador en una sola lista (interruptor `unified_search`): canciones, artistas, álbumes y listas mezclados, y con
+ * el modo bajo demanda también lo que no tienes. Primero lo tuyo que empieza como lo escrito, después lo que mejor
+ * coincide; a igualdad, lo tuyo y lo que más escuchas. [onOpenLibrary] recibe el tipo de vista de la Biblioteca ("Artist", "Album", "Playlist") y su nombre.
+ */
+@Composable
+fun SearchScreen(
+    audioFiles: List<AudioFile>,
+    player: Player?,
+    viewModel: MediaBrowserViewModel?,
+    onFileClick: (AudioFile, List<AudioFile>?) -> Unit,
+    onMiniPlayerClick: () -> Unit,
+    onOpenLibrary: (String, String) -> Unit,
+    onTabSelected: (String) -> Unit,
+    isActive: Boolean = true
+) {
+    val context = LocalContext.current
+    val focus = LocalFocusManager.current
+    val isEs = remember { context.resources.configuration.locales[0].language == "es" }
+    val getLocalized = { es: String, en: String -> if (isEs) es else en }
+
+    // En el ViewModel: al abrir un artista la pantalla sale de la pila y al volver debe seguir la búsqueda
+    var localQuery by remember { mutableStateOf("") }
+    val queryState = viewModel?.searchScreenQuery
+    val query = queryState?.value ?: localQuery
+    fun setQuery(text: String) { if (queryState != null) queryState.value = text else localQuery = text }
+    var filterName by rememberSaveable { mutableStateOf(SearchFilter.ALL.name) }
+    val filter = SearchFilter.valueOf(filterName)
+
+    var recents by remember { mutableStateOf(RecentSearches.load(context)) }
+    fun remember() {
+        val text = query.trim()
+        if (text.isEmpty()) return
+        recents = (listOf(text) + recents.filterNot { it.equals(text, true) }).take(10)
+        RecentSearches.save(context, recents)
+    }
+
+    BackHandler(enabled = isActive) { if (query.isNotEmpty()) setQuery("") else onTabSelected("home") }
+
+    val songs = viewModel?.audioFilesWithStats ?: audioFiles
+    val splitter = remember(songs.size) { ArtistSplitter(songs.map { it.artist }.distinct()) }
+    val playlists = viewModel?.playlists?.map { it.key to it.value.size }.orEmpty()
+    val index = viewModel?.searchIndex
+    val local by produceState(emptyList<Hit>(), query, songs, splitter, playlists, index) {
+        val files = songs.toList()
+        value = withContext(Dispatchers.Default) { localHits(files, splitter, playlists, index, query) }
+    }
+
+    val onlineSongs = rememberOnDemandSearch(query, audioFiles)
+    val libraryArtists = remember(songs, splitter) { songs.flatMap { splitter.split(it.artist) }.toSet() }
+    val onlineArtists = rememberOnDemandArtistSearch(query, libraryArtists)
+    val onlineAlbums = rememberOnDemandAlbumSearch(query, audioFiles)
+
+    val results = remember(local, onlineSongs.tracks, onlineArtists.artists, onlineAlbums.albums, filter, query) {
+        val q = plain(query)
+        if (q.isEmpty()) return@remember emptyList<Hit>()
+        val words = q.split(spaces)
+        // Lo que Deezer devuelve responde a la búsqueda aunque el texto no coincida (título en otro idioma)
+        fun score(name: String, by: String = "") = matchScore(q, words, plain(name), plain(by)).coerceAtLeast(1)
+        val online: List<Hit> = onlineSongs.tracks.map { Hit.OnlineSong(it, score(it.title, it.artist)) } +
+            onlineArtists.artists.distinctBy { plain(it.name) }.map { Hit.OnlineArtist(it, score(it.name)) } +
+            onlineAlbums.albums.filter { onlineAlbums.dialogState.matcher.albumSongCount(it) == 0 }
+                .map { Hit.OnlineAlbum(it, score(it.title, it.artist)) }
+        // Orden estable: en línea conserva el orden de relevancia de Deezer
+        val ranked = (local + online).sortedWith(
+            // Lo tuyo que empieza como lo escrito gana a un exacto en línea ("kidd": antes Kidd Voodoo que un "Kidd"
+            // desconocido); una coincidencia suelta por palabras, no
+            compareByDescending<Hit> { if (!it.online && it.score >= 2) it.score + 2 else it.score }
+                .thenBy { it.online }.thenByDescending { it.plays }
+        )
+        if (filter != SearchFilter.ALL) ranked.filter { it.filter == filter }
+        else {
+            // En "Todo", un tope por tipo para que las canciones no tapen lo demás
+            val seen = HashMap<Pair<SearchFilter, Boolean>, Int>()
+            ranked.filter { hit ->
+                val cap = when (hit.filter) {
+                    SearchFilter.SONGS -> if (hit.online) 10 else 30
+                    SearchFilter.ALBUMS -> if (hit.online) 5 else 8
+                    else -> if (hit.online) 3 else 5
+                }
+                val n = (seen[hit.filter to hit.online] ?: 0) + 1
+                seen[hit.filter to hit.online] = n
+                n <= cap
+            }
+        }
+    }
+    val topArtists = remember(songs, splitter) {
+        songs.flatMap { s -> splitter.split(s.artist).map { it to s.playCount } }
+            .filterNot { LibraryNormalizer.isUnknown(it.first) }
+            .groupBy({ it.first }, { it.second })
+            .entries.sortedByDescending { it.value.sum() }.take(6).map { it.key }
+    }
+    val lastPlayed = remember(songs) { songs.filter { it.lastPlayed > 0 }.sortedByDescending { it.lastPlayed }.take(8) }
+    val queue = remember(results) { results.filterIsInstance<Hit.Song>().map { it.song } }
+    val loading = onlineSongs.loading || onlineArtists.loading || onlineAlbums.loading
+
+    var optionsFor by remember { mutableStateOf<AudioFile?>(null) }
+    var playlistFor by remember { mutableStateOf<AudioFile?>(null) }
+    var editing by remember { mutableStateOf<AudioFile?>(null) }
+    var deleting by remember { mutableStateOf<AudioFile?>(null) }
+
+    val listState = rememberLazyListState()
+    // También al cambiar el primer resultado: lo tuyo se calcula después que lo en línea en caché y la lista,
+    // anclada en la fila que ya pintó, lo dejaba fuera de vista por arriba
+    LaunchedEffect(query, filter, results.firstOrNull()?.key) { listState.scrollToItem(0) }
+    LaunchedEffect(listState.isScrollInProgress) { if (listState.isScrollInProgress) focus.clearFocus() }
+    val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomPadding = (if (player?.currentMediaItem != null) 176.dp else 104.dp) + navBarInset
+
+    // Mismo degradado que Inicio y Biblioteca: con `background` a secas no se veía el color del tema
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.background))
+        )
+    ) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            Text(
+                getLocalized("Buscar", "Search"),
+                style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 8.dp)
+            )
+            OutlinedTextField(
+                value = query,
+                onValueChange = { setQuery(it) },
+                placeholder = { Text(getLocalized("Canciones, artistas, álbumes…", "Songs, artists, albums…"), fontSize = 14.sp, maxLines = 1) },
+                singleLine = true,
+                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.primary) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) IconButton(onClick = { setQuery("") }) {
+                        Icon(Icons.Rounded.Close, getLocalized("Borrar", "Clear"))
+                    }
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { remember(); focus.clearFocus() }),
+                shape = RoundedCornerShape(50),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = MaterialTheme.colorScheme.onBackground,
+                    unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+                    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                    unfocusedBorderColor = Color.Transparent
+                ),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            )
+            // Sin texto no hay nada que filtrar
+            if (query.isNotBlank()) LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(SearchFilter.entries, key = { it.name }) { f ->
+                    FilterChip(
+                        selected = filter == f,
+                        onClick = { filterName = f.name },
+                        label = { Text(getLocalized(f.es, f.en), fontSize = 13.sp) },
+                        shape = RoundedCornerShape(50),
+                        border = null,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                            labelColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f),
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    )
+                }
+            }
+
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp, bottom = bottomPadding),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                if (query.isBlank()) {
+                    if (recents.isNotEmpty()) item(key = "recent_header") { SearchHeader(getLocalized("Búsquedas recientes", "Recent searches")) }
+                    items(recents, key = { "r$it" }) { text ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().clickable { setQuery(text); focus.clearFocus() }.padding(start = 8.dp)
+                        ) {
+                            Icon(Icons.Rounded.History, null, tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f))
+                            Spacer(Modifier.width(12.dp))
+                            Text(text, Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            IconButton(onClick = { recents = recents - text; RecentSearches.save(context, recents) }) {
+                                Icon(Icons.Rounded.Close, getLocalized("Quitar", "Remove"), tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f))
+                            }
+                        }
+                    }
+                    if (topArtists.isNotEmpty()) item(key = "top_header") { SearchHeader(getLocalized("Tus artistas", "Your artists")) }
+                    items(topArtists.chunked(3), key = { "top_" + it.first() }) { row ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                            row.forEach { name ->
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                                        .clickable { onOpenLibrary("Artist", name) }.padding(6.dp)
+                                ) {
+                                    ArtistImage(name, Modifier.size(88.dp).clip(CircleShape))
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(name, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onBackground)
+                                }
+                            }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                    if (lastPlayed.isNotEmpty()) item(key = "last_header") { SearchHeader(getLocalized("Escuchado hace poco", "Recently played")) }
+                    items(lastPlayed, key = { "last_${it.id}" }) { song ->
+                        SearchRow(
+                            title = song.title,
+                            subtitle = song.artist,
+                            onClick = { onFileClick(song, lastPlayed) },
+                            onMore = { optionsFor = song }
+                        ) { SongArt(song.uriString) }
+                    }
+                } else {
+                    items(results, key = { it.key }) { hit ->
+                        when (hit) {
+                            is Hit.Song -> SearchRow(
+                                title = hit.song.title,
+                                subtitle = getLocalized("Canción", "Song") + " · " + hit.song.artist,
+                                onClick = { remember(); focus.clearFocus(); onFileClick(hit.song, queue) },
+                                onMore = { focus.clearFocus(); optionsFor = hit.song }
+                            ) { SongArt(hit.song.uriString) }
+                            is Hit.Artist -> SearchRow(
+                                title = hit.name,
+                                subtitle = getLocalized("Artista · ${hit.songs} canciones", "Artist · ${hit.songs} songs"),
+                                onClick = { remember(); onOpenLibrary("Artist", hit.name) }
+                            ) { ArtistImage(hit.name, Modifier.size(52.dp).clip(CircleShape)) }
+                            is Hit.Album -> SearchRow(
+                                title = hit.name,
+                                subtitle = getLocalized("Álbum", "Album") + " · " + hit.artist,
+                                onClick = { remember(); onOpenLibrary("Album", hit.name) }
+                            ) { SongArt(hit.cover) }
+                            is Hit.Playlist -> SearchRow(
+                                title = hit.name,
+                                subtitle = getLocalized("Lista · ${hit.songs} canciones", "Playlist · ${hit.songs} songs"),
+                                onClick = { remember(); onOpenLibrary("Playlist", hit.name) }
+                            ) {
+                                Box(
+                                    Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                                    contentAlignment = Alignment.Center
+                                ) { Icon(Icons.Rounded.QueueMusic, null, tint = MaterialTheme.colorScheme.primary) }
+                            }
+                            is Hit.OnlineSong -> OnDemandSearchResultItem(
+                                track = hit.track,
+                                status = onlineSongs.statuses[hit.track.id],
+                                getLocalized = getLocalized,
+                                songStyle = "modern",
+                                onPlay = { remember(); focus.clearFocus(); viewModel?.playOnDemand(hit.track) },
+                                onQueue = { next -> viewModel?.queueOnDemand(hit.track, next) }
+                            )
+                            is Hit.OnlineArtist -> SearchRow(
+                                title = hit.artist.name,
+                                subtitle = getLocalized("Artista · En línea", "Artist · Online"),
+                                online = true,
+                                onClick = { remember(); onOpenLibrary("Artist", hit.artist.name) }
+                            ) { OnlineArt(hit.artist.picture, CircleShape) }
+                            is Hit.OnlineAlbum -> SearchRow(
+                                title = hit.album.title,
+                                subtitle = getLocalized("Álbum", "Album") + " · " + hit.album.artist,
+                                online = true,
+                                onClick = { remember(); focus.clearFocus(); onlineAlbums.dialogState.openAlbum = hit.album }
+                            ) { OnlineArt(hit.album.cover, RoundedCornerShape(12.dp)) }
+                        }
+                    }
+                    if (loading) item(key = "loading") {
+                        Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                        }
+                    }
+                    if (results.isEmpty() && !loading) item(key = "empty") {
+                        Text(
+                            getLocalized("Sin resultados", "No results"),
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        BottomNavBar(
+            currentScreen = "search",
+            player = player,
+            onMiniPlayerClick = onMiniPlayerClick,
+            onTabSelected = onTabSelected,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
+    }
+
+    ArtistOnlineAlbumDialog(onlineAlbums.dialogState, viewModel, { onFileClick(it, listOf(it)) }, getLocalized)
+
+    optionsFor?.let { song ->
+        SongOptionsBottomSheet(
+            song = song,
+            onDismissRequest = { optionsFor = null },
+            onPlayNextClick = { optionsFor = null; viewModel?.playNext(song) },
+            onAddToQueueClick = { optionsFor = null; viewModel?.addToQueue(song) },
+            onAddToPlaylistClick = { optionsFor = null; playlistFor = song },
+            onEditMetadataClick = { optionsFor = null; editing = song },
+            onDeleteClick = { optionsFor = null; deleting = song }
+        )
+    }
+    editing?.let { TagEditorDialog(it, viewModel) { editing = null } }
+    playlistFor?.let { song ->
+        AlertDialog(
+            onDismissRequest = { playlistFor = null },
+            title = { Text(getLocalized("Agregar a una lista", "Add to playlist")) },
+            text = {
+                if (playlists.isEmpty()) {
+                    Text(getLocalized("No tienes listas. Crea una en Biblioteca › Playlists.", "No playlists yet. Create one in Library › Playlists."))
+                } else {
+                    LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                        items(playlists, key = { it.first }) { (name, _) ->
+                            Text(name, Modifier.fillMaxWidth().clickable { viewModel?.addSongToPlaylist(name, song.id); playlistFor = null }.padding(vertical = 12.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { playlistFor = null }) { Text(getLocalized("Cancelar", "Cancel")) } }
+        )
+    }
+    deleting?.let { song ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text(getLocalized("¿Eliminar canción?", "Delete track?")) },
+            text = { Text(getLocalized("Se borrará del teléfono para siempre: ", "It will be permanently deleted: ") + "${song.title} · ${song.artist}") },
+            confirmButton = {
+                TextButton(onClick = { deleting = null; viewModel?.deleteSong(context, song.id) }) {
+                    Text(getLocalized("Eliminar", "Delete"), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(getLocalized("Cancelar", "Cancel")) } }
+        )
+    }
+}
+
+@Composable
+private fun SearchRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    online: Boolean = false,
+    onMore: (() -> Unit)? = null,
+    image: @Composable () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 7.dp)
+    ) {
+        image()
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onBackground)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (online) {
+                    Icon(Icons.Rounded.Cloud, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(12.dp))
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(subtitle, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f))
+            }
+        }
+        if (onMore != null) IconButton(onClick = onMore, modifier = Modifier.size(40.dp)) {
+            Icon(Icons.Rounded.MoreVert, null, tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f))
+        }
+    }
+}
+
+@Composable
+private fun SongArt(uriString: String) {
+    Box(
+        Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center
+    ) {
+        AlbumArtImage(
+            bitmap = rememberAlbumArt(uriString, thumbnail = true),
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+            placeholder = { Icon(Icons.Rounded.MusicNote, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        )
+    }
+}
+
+@Composable
+private fun OnlineArt(url: String, shape: androidx.compose.ui.graphics.Shape) {
+    SubcomposeAsyncImage(
+        model = url,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.size(52.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
+    )
+}

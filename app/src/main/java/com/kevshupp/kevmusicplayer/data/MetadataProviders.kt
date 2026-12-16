@@ -15,9 +15,9 @@ import java.io.IOException
 
 /**
  * [deezerId] > 0 si viene de Deezer: el editor pide con él los colaboradores (`contributors`). [genre] y [genreId]
- * son los del álbum en Deezer (solo Deezer los da).
+ * son los del álbum en Deezer (solo Deezer los da). [guests] son los demás firmantes según Deezer.
  */
-data class MetadataResult(val title: String, val artist: String, val album: String, val deezerId: Long = 0, val genre: String = "", val genreId: Long = 0)
+data class MetadataResult(val title: String, val artist: String, val album: String, val deezerId: Long = 0, val genre: String = "", val genreId: Long = 0, val guests: List<String> = emptyList())
 
 data class MbRecording(val title: String, val artist: String, val album: String, val lengthSec: Int, val year: String)
 
@@ -96,10 +96,22 @@ object MetadataSearch {
             async {
                 id to runCatching { DeezerTrackSearch.albumDetails(id).optJSONObject("genres")?.optJSONArray("data")?.optJSONObject(0) }.getOrNull()
             }
-        }.awaitAll().toMap()
+        }
+        // La búsqueda solo da el artista principal: los invitados vienen en /track (en paralelo, caché de 7 días)
+        val guests = tracks.map { t ->
+            async {
+                t.id to runCatching {
+                    val a = DeezerTrackSearch.trackDetails(t.id).optJSONArray("contributors")
+                    (0 until (a?.length() ?: 0)).mapNotNull { a?.optJSONObject(it)?.optString("name")?.takeIf { n -> n.isNotBlank() } }
+                        .filter { !it.equals(t.artist, true) }.distinct()
+                }.getOrDefault(emptyList())
+            }
+        }
+        val genreById = genres.awaitAll().toMap()
+        val guestsById = guests.awaitAll().toMap()
         tracks.map { t ->
-            val g = genres[t.albumId]
-            MetadataResult(t.title, t.artist, t.album, t.id, g?.optString("name").orEmpty(), g?.optLong("id") ?: 0L)
+            val g = genreById[t.albumId]
+            MetadataResult(t.title, t.artist, t.album, t.id, g?.optString("name").orEmpty(), g?.optLong("id") ?: 0L, guestsById[t.id].orEmpty())
         }
     }
 

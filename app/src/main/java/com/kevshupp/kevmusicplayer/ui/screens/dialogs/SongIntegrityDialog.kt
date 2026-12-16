@@ -127,7 +127,7 @@ fun SongIntegrityDialog(
                     Text(getLocalized("Cancelar", "Cancel"), color = Color.White.copy(alpha = 0.6f))
                 }
             },
-            containerColor = Color(0xFF1E213A),
+            containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogPanelColor(),
             titleContentColor = Color.White,
             textContentColor = Color.White
         )
@@ -137,7 +137,7 @@ fun SongIntegrityDialog(
         Dialog(onDismissRequest = {}) {
             Card(
                 shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF161829)),
+                colors = CardDefaults.cardColors(containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor()),
                 modifier = Modifier.padding(24.dp)
             ) {
                 Column(
@@ -195,7 +195,7 @@ fun SongIntegrityDialog(
                     Text(getLocalized("Aceptar", "OK"), color = Color.Black, fontWeight = FontWeight.Bold)
                 }
             },
-            containerColor = Color(0xFF161829),
+            containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor(),
             titleContentColor = Color.White,
             textContentColor = Color.White
         )
@@ -236,7 +236,7 @@ fun SongIntegrityDialog(
                     Text(getLocalized("Aceptar", "OK"), color = Color.Black, fontWeight = FontWeight.Bold)
                 }
             },
-            containerColor = Color(0xFF161829),
+            containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor(),
             titleContentColor = Color.White,
             textContentColor = Color.White
         )
@@ -466,7 +466,7 @@ fun SongIntegrityDialog(
                 }
             }
         },
-        containerColor = Color(0xFF161829),
+        containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor(),
         titleContentColor = Color.White,
         textContentColor = Color.White
     )

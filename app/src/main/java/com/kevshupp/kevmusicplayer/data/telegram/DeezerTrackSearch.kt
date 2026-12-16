@@ -79,7 +79,7 @@ object DeezerTrackSearch {
     suspend fun searchAlbums(query: String, limit: Int = 30): List<DeezerAlbum> {
         if (query.isBlank()) return emptyList()
         val data = getData("$API/search/album", "q" to query.trim(), "limit" to "$limit", cacheTtlMs = SEARCH_CACHE_TTL_MS)
-        return (0 until data.length()).mapNotNull { i -> data.optJSONObject(i)?.let(::parseAlbum) }
+        return (0 until data.length()).mapNotNull { i -> data.optJSONObject(i)?.let(::parseAlbum) }.distinctBy { it.id }
     }
 
     suspend fun searchArtists(query: String, limit: Int = 20): List<DeezerArtist> {
@@ -94,7 +94,7 @@ object DeezerTrackSearch {
                 albumCount = a.optInt("nb_album"),
                 fans = a.optInt("nb_fan")
             )
-        }
+        }.distinctBy { it.id }
     }
 
     /** Pistas de un álbum; las de `/album/{id}` no traen todos los datos del álbum, se completan con los del padre. */
@@ -125,7 +125,7 @@ object DeezerTrackSearch {
         val data = getData("$API/artist/$artistId/albums", "limit" to "$limit", cacheTtlMs = if (cached) ARTIST_CACHE_TTL_MS else 0)
         return (0 until data.length()).mapNotNull { i ->
             data.optJSONObject(i)?.let(::parseAlbum)?.let { if (it.artist.isBlank()) it.copy(artist = artistName) else it }
-        }
+        }.distinctBy { it.id }
     }
 
     private fun parseAlbum(a: JSONObject) = DeezerAlbum(
@@ -138,6 +138,7 @@ object DeezerTrackSearch {
         year = a.optString("release_date").take(4)
     )
 
+    // Deezer a veces repite un resultado en la misma respuesta, y las listas usan el id como clave (la repetida cierra la app)
     private fun parseTracks(data: JSONArray, includeUnavailable: Boolean = false): List<DeezerTrack> = (0 until data.length()).mapNotNull { i ->
         val t = data.optJSONObject(i) ?: return@mapNotNull null
         if (t.optString("type", "track") != "track" || (!includeUnavailable && !t.optBoolean("readable", true))) return@mapNotNull null
@@ -153,7 +154,7 @@ object DeezerTrackSearch {
             link = t.optString("link").ifBlank { "https://www.deezer.com/track/${t.optLong("id")}" },
             albumId = album?.optLong("id") ?: 0L
         )
-    }
+    }.distinctBy { it.id }
 
     private suspend fun getData(url: String, vararg params: Pair<String, String>, cacheTtlMs: Long = 0): JSONArray =
         getObject(url, *params, cacheTtlMs = cacheTtlMs).optJSONArray("data") ?: JSONArray()

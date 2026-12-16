@@ -253,7 +253,7 @@ fun ShortSongsDialog(
                 Text(getLocalized("Cerrar", "Close"), color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold)
             }
         },
-        containerColor = Color(0xFF161829),
+        containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor(),
         titleContentColor = Color.White,
         textContentColor = Color.White
     )

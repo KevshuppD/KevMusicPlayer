@@ -106,7 +106,7 @@ fun UserProfileDialog(
         Card(
             shape = RoundedCornerShape(28.dp),
             colors = CardDefaults.cardColors(
-                containerColor = if (MaterialTheme.colorScheme.background == Color.White) Color(0xFFF2F4F8) else Color(0xFF161824)
+                containerColor = if (MaterialTheme.colorScheme.background == Color.White) Color(0xFFF2F4F8) else com.kevshupp.kevmusicplayer.ui.theme.dialogColor()
             ),
             border = androidx.compose.foundation.BorderStroke(
                 1.dp,

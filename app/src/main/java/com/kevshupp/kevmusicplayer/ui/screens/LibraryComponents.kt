@@ -426,7 +426,7 @@ fun AlbumGridView(
                 DropdownMenu(
                     expanded = showMenu,
                     onDismissRequest = { showMenu = false },
-                    containerColor = Color(0xFF161829)
+                    containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor()
                 ) {
                     DropdownMenuItem(
                         text = { Text(getLocalized("Eliminar Álbum", "Delete Album"), color = Color.White) },

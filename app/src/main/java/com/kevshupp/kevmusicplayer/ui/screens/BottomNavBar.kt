@@ -33,7 +33,7 @@ import com.kevshupp.kevmusicplayer.ui.theme.LocalNavBarTransparencyEnabled
 
 @Composable
 fun BottomNavBar(
-    currentScreen: String, // "home" or "library"
+    currentScreen: String, // "home", "search" o "library"
     onTabSelected: (String) -> Unit,
     player: Player? = null,
     onMiniPlayerClick: (() -> Unit)? = null,
@@ -43,6 +43,18 @@ fun BottomNavBar(
     val systemLang = remember { context.resources.configuration.locales[0].language }
     val homeText = if (systemLang == "es") "Inicio" else "Home"
     val libraryText = if (systemLang == "es") "Biblioteca" else "Library"
+
+    // Buscador unificado (Ajustes): botón en medio de la barra
+    val settingsPrefs = remember { context.getSharedPreferences("settings_prefs", android.content.Context.MODE_PRIVATE) }
+    var showSearch by remember { mutableStateOf(settingsPrefs.getBoolean("unified_search", false)) }
+    DisposableEffect(settingsPrefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+            if (key == "unified_search") showSearch = prefs.getBoolean(key, false)
+        }
+        settingsPrefs.registerOnSharedPreferenceChangeListener(listener)
+        showSearch = settingsPrefs.getBoolean("unified_search", false)
+        onDispose { settingsPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
 
     val disableAnimations = LocalDisableAnimations.current
     val enableTransparency = LocalNavBarTransparencyEnabled.current
@@ -258,6 +270,15 @@ fun BottomNavBar(
                     isSelected = currentScreen == "home",
                     onClick = { onTabSelected("home") }
                 )
+
+                if (showSearch) {
+                    NavPillTab(
+                        title = if (systemLang == "es") "Buscar" else "Search",
+                        icon = com.kevshupp.kevmusicplayer.ui.theme.px(Icons.Rounded.Search),
+                        isSelected = currentScreen == "search",
+                        onClick = { onTabSelected("search") }
+                    )
+                }
 
                 NavPillTab(
                     title = libraryText,

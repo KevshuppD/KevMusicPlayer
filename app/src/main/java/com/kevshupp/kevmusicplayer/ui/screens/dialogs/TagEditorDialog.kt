@@ -123,6 +123,28 @@ fun TagEditorDialog(
         }
     }
 
+    suspend fun contributorsOf(trackId: Long): List<String> {
+        val a = com.kevshupp.kevmusicplayer.data.telegram.DeezerTrackSearch.trackDetails(trackId).optJSONArray("contributors")
+        return (0 until (a?.length() ?: 0)).mapNotNull { a?.optJSONObject(it)?.optString("name")?.takeIf { n -> n.isNotBlank() } }
+    }
+    /** Artista principal y todos los que firman la canción en Deezer; null si no se encuentra o no hay red. */
+    suspend fun findContributors(songTitle: String, songArtist: String): Pair<String, List<String>>? = runCatching {
+        com.kevshupp.kevmusicplayer.data.telegram.SongRepair.findMatch(song.copy(title = songTitle, artist = songArtist))
+            ?.let { it.artist to contributorsOf(it.id) }
+    }.getOrNull()
+
+    // Las reglas locales adivinan dónde acaba cada nombre; Deezer los da por separado. Sin red o sin coincidencia, quedan las reglas
+    LaunchedEffect(Unit) {
+        if (!com.kevshupp.kevmusicplayer.data.ArtistSplitter.looksJoined(song.artist)) return@LaunchedEffect
+        val initial = mainArtist to guests
+        val names = findContributors(song.title, song.artist)?.second ?: return@LaunchedEffect
+        val parts = com.kevshupp.kevmusicplayer.data.ArtistSplitter.splitByNames(song.artist, names) ?: return@LaunchedEffect
+        com.kevshupp.kevmusicplayer.data.KnownArtists.add(parts)
+        if (mainArtist to guests == initial) { // si ya lo tocaste, no se pisa
+            mainArtist = parts.first(); guests = parts.drop(1)
+        }
+    }
+
     val listState = rememberLazyListState()
     val runOnlineSearch: () -> Unit = {
         scope.launch {
@@ -140,7 +162,8 @@ fun TagEditorDialog(
                 failed = true
                 emptyList()
             }
-            searchResults = results.distinct() // la clave de la lista no admite repetidos
+            // Dos ediciones pueden coincidir en título, artista y álbum (difieren en id o género) y la clave repetida cierra la app
+            searchResults = results.distinctBy { "${it.title}|${it.artist}|${it.album}" }
             isSearchingOnline = false
             searchStatus = when {
                 failed -> getLocalized("No se pudo conectar con ${searchProvider.label}. Inténtalo más tarde o cambia de proveedor en Ajustes.", "Could not reach ${searchProvider.label}. Try later or change provider in Settings.")
@@ -175,7 +198,7 @@ fun TagEditorDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        Surface(color = Color(0xFF161829), contentColor = Color.White, modifier = Modifier.fillMaxSize()) {
+        Surface(color = com.kevshupp.kevmusicplayer.ui.theme.dialogColor(), contentColor = Color.White, modifier = Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -587,13 +610,7 @@ fun TagEditorDialog(
                             IconButton(enabled = !guestSearching && title.isNotBlank(), onClick = {
                             guestSearching = true; guestStatus = null
                             scope.launch {
-                                val found = runCatching {
-                                    val match = com.kevshupp.kevmusicplayer.data.telegram.SongRepair.findMatch(song.copy(title = title, artist = artist))
-                                        ?: return@runCatching null
-                                    val a = com.kevshupp.kevmusicplayer.data.telegram.DeezerTrackSearch.trackDetails(match.id).optJSONArray("contributors")
-                                    val names = (0 until (a?.length() ?: 0)).mapNotNull { a?.optJSONObject(it)?.optString("name")?.takeIf { n -> n.isNotBlank() } }
-                                    match.artist to names
-                                }.getOrNull()
+                                val found = findContributors(title, artist)
                                 guestSearching = false
                                 if (found == null) {
                                     guestStatus = getLocalized("No se encontró en Deezer", "Not found on Deezer")
@@ -688,7 +705,8 @@ fun TagEditorDialog(
                                         append(value)
                                     }
                                 }
-                                part(getLocalized("Artista", "Artist"), result.artist, artist)
+                                part(getLocalized("Artista", "Artist"), result.artist, mainArtist)
+                                part(getLocalized("Colaboradores", "Featured"), result.guests.joinToString(", "), guests.joinToString(", "))
                                 part(getLocalized("Álbum", "Album"), result.album, album)
                                 part(getLocalized("Género", "Genre"), result.genre, genre)
                             }
@@ -701,18 +719,21 @@ fun TagEditorDialog(
                                     .clickable {
                                     title = result.title
                                     setArtist(result.artist)
-                                    if (result.deezerId > 0) {
-                                        guestSearching = true; guestStatus = null
-                                        scope.launch {
-                                            val names = runCatching {
-                                                val a = com.kevshupp.kevmusicplayer.data.telegram.DeezerTrackSearch.trackDetails(result.deezerId).optJSONArray("contributors")
-                                                (0 until (a?.length() ?: 0)).mapNotNull { a?.optJSONObject(it)?.optString("name")?.takeIf { n -> n.isNotBlank() } }
-                                            }.getOrNull()
-                                            guestSearching = false
-                                            if (names != null) {
-                                                guests = (guests + names).filter { !it.equals(mainArtist.trim(), true) }.distinctBy { it.lowercase() }
-                                                if (guests.isNotEmpty()) guestStatus = getLocalized("Colaboradores de Deezer aplicados", "Featured artists applied from Deezer")
-                                            }
+                                    val appliedArtist = artist // todavía sin recomponer: es el de antes del toque
+                                    val resultArtist = result.artist.ifBlank { appliedArtist }
+                                    guestSearching = true; guestStatus = null
+                                    scope.launch {
+                                        var names = if (result.deezerId > 0) runCatching { contributorsOf(result.deezerId) }.getOrNull() else null
+                                        // Sin id (MusicBrainz, LRCLIB) o una edición que solo lista al principal: la búsqueda de la lupa
+                                        if (names == null || names.none { !it.equals(mainArtist.trim(), true) }) {
+                                            names = findContributors(result.title, resultArtist)?.second ?: names
+                                        }
+                                        guestSearching = false
+                                        guests = (guests + names.orEmpty()).filter { !it.equals(mainArtist.trim(), true) }.distinctBy { it.lowercase() }
+                                        guestStatus = when {
+                                            guests.isNotEmpty() -> getLocalized("Colaboradores aplicados", "Featured artists applied")
+                                            names == null -> getLocalized("No se encontró en Deezer", "Not found on Deezer")
+                                            else -> getLocalized("Deezer no lista colaboradores", "No featured artists on Deezer")
                                         }
                                     }
                                     if (result.album.isNotBlank()) album = result.album

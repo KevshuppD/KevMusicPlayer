@@ -1,0 +1,1 @@
+- **Temas:** Cyberpunk Rosa, Cyberpunk Púrpura, Azul Petróleo y Turquesa tienen ahora su propio color de fondo, como en el teléfono

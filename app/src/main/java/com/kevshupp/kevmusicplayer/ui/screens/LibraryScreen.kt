@@ -117,6 +117,7 @@ fun LibraryScreen(
     onMiniPlayerClick: () -> Unit,
     onSettingsClick: () -> Unit,
     onNavigateToHome: () -> Unit,
+    onNavigateToSearch: () -> Unit = {},
     enabledTabs: List<String>,
     sortBy: String,
     viewModel: MediaBrowserViewModel? = null,
@@ -186,6 +187,9 @@ fun LibraryScreen(
             viewModel.returnToPlayerOnDetailBack.value = false
             onMiniPlayerClick()
             currentSubView = null
+        } else if (viewModel?.returnToSearchOnDetailBack?.value == true) {
+            viewModel.returnToSearchOnDetailBack.value = false
+            onNavigateToSearch()
         } else if (viewModel?.returnToHomeScreenOnDetailBack?.value == true) {
             // Se vuelve a Inicio sin cerrar antes la vista: si no, durante la transición se veía la biblioteca.
             // La pantalla sale de la pila, así que la próxima vez abre sin vista
@@ -1085,7 +1089,7 @@ fun LibraryScreen(
                                     DropdownMenu(
                                         expanded = showSortMenu,
                                         onDismissRequest = { showSortMenu = false },
-                                        containerColor = Color(0xFF1E213A)
+                                        containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogPanelColor()
                                     ) {
                                         DropdownMenuItem(
                                             text = { Text("Fecha de agregado", color = Color.White) },
@@ -1675,12 +1679,22 @@ fun LibraryScreen(
 
         // Glassmorphic Unified Bottom Navigation & Player Bar
         BottomNavBar(
-            currentScreen = "library",
+            // Un artista, álbum o lista abierto desde el buscador sigue siendo "Buscar" para quien lo usa
+            currentScreen = if (currentSubView != null && viewModel?.returnToSearchOnDetailBack?.value == true) "search" else "library",
             player = player,
             onMiniPlayerClick = onMiniPlayerClick,
             onTabSelected = { tab ->
                 if (tab == "home") {
+                    viewModel?.returnToSearchOnDetailBack?.value = false
                     onNavigateToHome()
+                } else if (tab == "search") {
+                    viewModel?.returnToSearchOnDetailBack?.value = false
+                    onNavigateToSearch()
+                } else if (viewModel?.returnToSearchOnDetailBack?.value == true) {
+                    // "Biblioteca" desde un detalle abierto por el buscador: a la biblioteca de verdad
+                    viewModel.returnToSearchOnDetailBack.value = false
+                    subViewHistory.clear()
+                    currentSubView = null
                 }
             },
             modifier = Modifier.align(Alignment.BottomCenter)
@@ -1844,7 +1858,7 @@ fun LibraryScreen(
                     Text(getLocalized("Cancelar", "Cancel"), color = Color.White.copy(alpha = 0.6f))
                 }
             },
-            containerColor = Color(0xFF161829),
+            containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor(),
             titleContentColor = Color.White,
             textContentColor = Color.White
         )
@@ -1892,7 +1906,7 @@ fun LibraryScreen(
                     Text(getLocalized("Cancelar", "Cancel"), color = Color.White.copy(alpha = 0.6f))
                 }
             },
-            containerColor = Color(0xFF161829),
+            containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor(),
             titleContentColor = Color.White,
             textContentColor = Color.White
         )
@@ -1955,7 +1969,7 @@ fun LibraryScreen(
                     Text(getLocalized("Cancelar", "Cancel"), color = Color.White.copy(alpha = 0.6f))
                 }
             },
-            containerColor = Color(0xFF161829),
+            containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor(),
             titleContentColor = Color.White,
             textContentColor = Color.White
         )
@@ -2033,7 +2047,7 @@ fun LibraryScreen(
                     Text(getLocalized("Cerrar", "Close"), fontWeight = FontWeight.Bold)
                 }
             },
-            containerColor = Color(0xFF161829),
+            containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor(),
             titleContentColor = Color.White,
             textContentColor = Color.White
         )
@@ -2079,7 +2093,7 @@ fun LibraryScreen(
                     Text(getLocalized("Cancelar", "Cancel"), color = Color.White.copy(alpha = 0.6f))
                 }
             },
-            containerColor = Color(0xFF161829),
+            containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor(),
             titleContentColor = Color.White,
             textContentColor = Color.White
         )
@@ -2135,7 +2149,7 @@ fun LibraryScreen(
                     Text("Cancelar", color = Color.White.copy(alpha = 0.6f))
                 }
             },
-            containerColor = Color(0xFF161829)
+            containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor()
         )
     }
 

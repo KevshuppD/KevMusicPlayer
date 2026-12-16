@@ -59,7 +59,7 @@ fun SaveQueueDialog(
                 Text("Cancelar", color = Color.White.copy(alpha = 0.7f))
             }
         },
-        containerColor = Color(0xFF161829),
+        containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor(),
         titleContentColor = Color.White,
         textContentColor = Color.White
     )

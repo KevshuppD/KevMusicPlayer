@@ -19,10 +19,10 @@ object KnownArtists {
 
     fun all(): Set<String> = names
 
-    /** Solo si son dos o más (un artista suelto no aporta nada). */
+    /** Un artista suelto solo aporta si su nombre parece varios ("Macha Y El Bloque Depresivo"). */
     fun add(artists: Collection<String>) {
         val clean = artists.map { it.trim() }.filter { it.isNotEmpty() }
-        if (clean.size < 2) return
+        if (clean.size < 2 && clean.none { ArtistSplitter.looksJoined(it) }) return
         val next = names + clean
         if (next.size == names.size) return
         names = next

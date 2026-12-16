@@ -31,6 +31,7 @@ Mapa revisado el 02/11/2026 (v1.16.0) y retocado hasta la v1.22.0. El porqué de
 | Letras | `LyricsRepository`, `LyricsTranslator`, `BatchLyricsManager`, `ViewModel.fetchLyricsForCurrentSong`, `ScrollingLyricsView` en `PlayerComponents.kt` |
 | Nube | `CloudAuthManager`, `CloudBackupManager`, `BackupManager` (formato de la copia), `Realtime*Sync`, `ViewModel.triggerAutoSync` |
 | Ajustes | `SettingsScreen.kt` (`activeCategory`: general, addons, audio, performance, system, library, cloud, about) + `settings/*Section.kt`; su buscador usa `SettingSearchItem` |
+| Buscador unificado (opcional, `settings_prefs/unified_search`) | `SearchScreen.kt` (lista mezclada y orden), botón en `BottomNavBar`; artista, álbum y lista se abren en la Biblioteca (`returnToSearchOnDetailBack`) |
 | Reproductor | `PlayerScreen.kt`, `PlayerComponents.kt`, `MiniPlayer` en `LibraryComponents.kt` |
 
 ### Almacenamiento
@@ -101,6 +102,7 @@ graph TD
 | `playback/`, Room, MediaStore, escribir etiquetas, carátulas, fotos de artistas | `app/docs/reglas-nucleo.md` |
 | Ajustes, `LibraryScreen`, Normalizar, duplicados, integridad, "Hecho para ti", pixel art | `app/docs/ajustes-herramientas.md` |
 | Telegram, bajo demanda, reparar canciones | `app/docs/telegram.md` |
+| Canciones para las cartas del Diario (`data/share/`, `ui/share/`; las usa otra app) | `app/docs/telegram.md` |
 | Wrapped, clips de video | `app/docs/wrapped-videos.md` |
 | Cast/DLNA, Dispositivos, Escuchar juntos, widgets | `app/docs/dispositivos.md` |
 | Soulseek en el teléfono | `app/docs/soulseek.md` |
