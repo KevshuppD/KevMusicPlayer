@@ -6,7 +6,7 @@
 
 ## Guía rápida para orientarse en el código
 
-Mapa revisado el 02/11/2026 (v1.16.0) y retocado hasta la v1.22.0. El porqué de cada regla está en `app/docs/` (índice abajo).
+Mapa revisado el 02/11/2026 (v1.16.0) y retocado hasta la v1.24.1. El porqué de cada regla está en `app/docs/` (índice abajo).
 
 ### Cómo encaja todo
 - **Tres dueños de estado:** `PlaybackService` (reproductor, reproducciones, cola guardada; vive sin pantalla), `MediaBrowserViewModel` (biblioteca en memoria y fachada de la UI; solo existe con la app abierta) y objetos globales en `data/` (`TelegramMusicClient`, `TelegramDownloadQueue`, `OnDemandTracks`, `SoulseekManager`, `LibraryNormalizer`, `CastController`, `ClipHistory`, `CloudAuthManager`), que sobreviven a las pantallas y publican `StateFlow`.
@@ -31,7 +31,7 @@ Mapa revisado el 02/11/2026 (v1.16.0) y retocado hasta la v1.22.0. El porqué de
 | Letras | `LyricsRepository`, `LyricsTranslator`, `BatchLyricsManager`, `ViewModel.fetchLyricsForCurrentSong`, `ScrollingLyricsView` en `PlayerComponents.kt` |
 | Nube | `CloudAuthManager`, `CloudBackupManager`, `BackupManager` (formato de la copia), `Realtime*Sync`, `ViewModel.triggerAutoSync` |
 | Ajustes | `SettingsScreen.kt` (`activeCategory`: general, addons, audio, performance, system, library, cloud, about) + `settings/*Section.kt`; su buscador usa `SettingSearchItem` |
-| Buscar (botón central de la barra inferior) | `SearchScreen.kt` (lista mezclada y orden), botón en `BottomNavBar`; artista, álbum y lista se abren en la Biblioteca (`returnToSearchOnDetailBack`) |
+| Buscar (botón central de la barra inferior) | `SearchScreen.kt` (lista mezclada y orden), botón en `BottomNavBar`; artista, álbum y lista se abren en la Biblioteca (`returnToSearchOnDetailBack`). Lo que recorre toda la biblioteca (`searchData()`) va fuera del hilo principal; 10 recientes guardadas, 5 a la vista |
 | Reproductor | `PlayerScreen.kt`, `PlayerComponents.kt`, `MiniPlayer` en `LibraryComponents.kt` |
 
 ### Almacenamiento
