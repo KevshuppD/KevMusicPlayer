@@ -293,49 +293,6 @@ fun GeneralSettingsSection(
                     modifier = Modifier.padding(vertical = 12.dp)
                 )
 
-                // Buscador unificado: botón "Buscar" en la barra inferior (BottomNavBar lee la clave)
-                var unifiedSearch by remember { mutableStateOf(settingsPrefs.getBoolean("unified_search", false)) }
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                    }
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = getLocalized("Buscador unificado", "Unified search"),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = getLocalized(
-                                "Añade Buscar en la barra inferior: canciones, artistas, álbumes y listas en una sola lista.",
-                                "Adds Search to the bottom bar: songs, artists, albums and playlists in a single list."
-                            ),
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                        )
-                    }
-                    Switch(
-                        checked = unifiedSearch,
-                        onCheckedChange = {
-                            unifiedSearch = it
-                            settingsPrefs.edit().putBoolean("unified_search", it).apply()
-                        }
-                    )
-                }
-
-                HorizontalDivider(
-                    color = settingsDividerColor(),
-                    modifier = Modifier.padding(vertical = 12.dp)
-                )
-
                 // Tarjetas y Paneles
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

@@ -610,6 +610,36 @@ private fun copyOverFile(context: android.content.Context, source: File, destFil
     return destFile.length() == expectedSize
 }
 
+/**
+ * El género como texto libre. `genreDescription` de mp3agic lanza "Unknown genre" en ID3v2.3 si no está en la lista
+ * de ID3v1 ("Música asiática"), y antes ese error se ignoraba: la canción quedaba "guardada" con el género viejo.
+ */
+internal fun setId3Genre(tag: com.mpatric.mp3agic.ID3v2, genre: String) =
+    setId3Text(tag, if (tag.obseleteFormat) "TCO" else "TCON", genre)
+
+/** En ID3v2.4 el año es TDRC: `year` de mp3agic escribe TYER y dejaba el TDRC viejo, con dos años distintos. */
+internal fun setId3Year(tag: com.mpatric.mp3agic.ID3v2, year: String) {
+    if (!tag.version.startsWith("4")) {
+        tag.year = year
+        return
+    }
+    tag.clearFrameSet("TYER")
+    setId3Text(tag, "TDRC", year)
+}
+
+private fun setId3Text(tag: com.mpatric.mp3agic.ID3v2, id: String, text: String) {
+    val latin = text.all { it.code < 256 }
+    // Primer byte: codificación (0 = ISO-8859-1, 1 = UTF-16 con BOM)
+    val data = if (latin) byteArrayOf(0) + text.toByteArray(Charsets.ISO_8859_1)
+    else byteArrayOf(1, 0xFF.toByte(), 0xFE.toByte()) + text.toByteArray(Charsets.UTF_16LE)
+    val frames = com.mpatric.mp3agic.ID3v2FrameSet(id)
+    frames.addFrame(com.mpatric.mp3agic.ID3v2Frame(id, data))
+    tag.frameSets[id] = frames
+    // Tocar el mapa no recalcula el tamaño de la etiqueta; quitar un grupo sí
+    tag.frameSets["ZZZZ"] = com.mpatric.mp3agic.ID3v2FrameSet("ZZZZ")
+    tag.clearFrameSet("ZZZZ")
+}
+
 fun writeMp3TagsWithMp3Agic(
     context: android.content.Context,
     songId: Long,
@@ -666,14 +696,11 @@ fun writeMp3TagsWithMp3Agic(
         if (!title.isNullOrBlank()) id3v2Tag.title = title
         if (!artist.isNullOrBlank()) id3v2Tag.artist = artist
         if (!album.isNullOrBlank()) id3v2Tag.album = album
-        if (!genre.isNullOrBlank()) {
-            try {
-                id3v2Tag.genreDescription = genre
-            } catch (e: Exception) {}
-        }
+        if (!genre.isNullOrBlank()) setId3Genre(id3v2Tag, genre)
 
-        if (!year.isNullOrBlank()) id3v2Tag.year = year
-        if (track != null && track > 0) id3v2Tag.track = track.toString()
+        if (!year.isNullOrBlank()) setId3Year(id3v2Tag, year)
+        // MediaStore entrega disco×1000+pista: en el archivo va solo la pista
+        if (track != null && track % 1000 > 0) id3v2Tag.track = (track % 1000).toString()
 
         if (coverBytes != null && coverBytes.isNotEmpty()) {
             val mimeType = getMimeTypeFromBytes(coverBytes)

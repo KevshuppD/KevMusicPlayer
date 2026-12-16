@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -57,19 +56,19 @@ fun LibraryNormalizerDialog(viewModel: MediaBrowserViewModel, title: String = "N
 
                 when (val s = state) {
                     State.Idle -> Column(Modifier.weight(1f)) {
-                        Text(
-                            "Busca cada canción en Deezer y propone su título, artista, álbum, género, año y número de pista oficiales. " +
-                                "Solo se usa una coincidencia segura (mismo título y artista, duración parecida); lo demás no se toca.\n\n" +
-                                "Antes de cambiar nada podrás revisar cada canción. Se reescriben solo las etiquetas, nunca el audio, " +
-                                "y se conservan reproducciones, letras y listas.",
-                            fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            "El género siempre se propone el de Deezer (es del álbum y amplio: Pop, Rock…); si prefieres el tuyo, desmarca el campo Género. " +
-                                "Álbum, año y pista solo se corrigen si es el mismo disco.",
-                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Text("Compara tus canciones con Deezer y propone las etiquetas oficiales.", fontSize = 14.sp)
+                        Spacer(Modifier.height(16.dp))
+                        listOf(
+                            Icons.Rounded.Checklist to "Revisas cada cambio antes de aplicarlo.",
+                            Icons.Rounded.MusicNote to "Solo cambian las etiquetas: el audio, las letras y las listas se conservan.",
+                            Icons.Rounded.Category to "El género es el del álbum en Deezer. Puedes desmarcarlo."
+                        ).forEach { (icon, text) ->
+                            Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(12.dp))
+                                Text(text, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                         Spacer(Modifier.weight(1f))
                         val total = viewModel.localAudioFiles.size
                         val pending by produceState<Int?>(null, total) {
@@ -125,42 +124,59 @@ fun LibraryNormalizerDialog(viewModel: MediaBrowserViewModel, title: String = "N
                         val doubtful = s.proposals.count { it.doubt != null }
                         val selected = visible.filter { unselected[it.song.id] != true }
                         Text(
-                            "${s.proposals.size} con cambios · ${s.unchanged} ya correctas · ${s.notFound} sin coincidencia en Deezer" +
+                            "${s.unchanged} ya correctas" +
                                 (if (doubtful > 0) " · $doubtful por revisar" else "") +
-                                (if (s.errorSongs.isNotEmpty()) " · ${s.errorSongs.size} con error de conexión" else "") +
                                 if (s.skipped > 0) " · ${s.skipped} ya revisadas antes" else "",
                             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        var showMissing by remember { mutableStateOf(false) }
-                        if (s.notFoundSongs.isNotEmpty() || s.errorSongs.isNotEmpty() || s.ignoredSongs.isNotEmpty()) {
-                            TextButton(onClick = { showMissing = !showMissing }) {
-                                Text(if (showMissing) "Volver a los cambios" else "Ver sin resultado (${s.notFoundSongs.size + s.errorSongs.size}) e ignoradas (${s.ignoredSongs.size})")
-                            }
+                        var tab by remember { mutableStateOf(0) }
+                        val missing = s.notFoundSongs.size + s.errorSongs.size
+                        Spacer(Modifier.height(10.dp))
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            listOf("Cambios" to s.proposals.size, "Sin hallar" to missing, "Ignoradas" to s.ignoredSongs.size)
+                                .forEachIndexed { index, (name, count) ->
+                                    SegmentedButton(
+                                        selected = tab == index, onClick = { tab = index },
+                                        shape = SegmentedButtonDefaults.itemShape(index, 3), icon = {}
+                                    ) { Text("$name $count", fontSize = 12.sp, maxLines = 1) }
+                                }
                         }
-                        if (showMissing) {
+                        Spacer(Modifier.height(10.dp))
+                        if (tab != 0) {
+                            val ignored = tab == 2
+                            val songs = if (ignored) s.ignoredSongs else s.errorSongs + s.notFoundSongs
+                            Text(
+                                when {
+                                    ignored && songs.isEmpty() -> "No has ignorado ninguna canción."
+                                    ignored -> "Normalizar no revisa estas canciones."
+                                    songs.isEmpty() -> "Todas se encontraron en Deezer."
+                                    else -> "Deezer no tiene una coincidencia segura. No se cambia nada en ellas."
+                                },
+                                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(8.dp))
                             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (s.errorSongs.isNotEmpty()) item(key = "errors") {
-                                    Text("Error de conexión: se revisarán en la próxima normalización rápida", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
+                                items(songs, key = { it.id }) { song ->
+                                    MissingRow(
+                                        song,
+                                        note = if (!ignored && s.errorSongs.any { it.id == song.id }) "Error de conexión: se reintentará" else null,
+                                        action = if (ignored) "Revisar" else "Ignorar",
+                                        icon = if (ignored) Icons.Rounded.Refresh else Icons.Rounded.VisibilityOff
+                                    ) { LibraryNormalizer.setIgnored(context, song, !ignored) }
                                 }
-                                items(s.errorSongs, key = { "e${it.id}" }) { MissingRow(it, "Ignorar") { LibraryNormalizer.setIgnored(context, it, true) } }
-                                if (s.notFoundSongs.isNotEmpty()) item(key = "missing") {
-                                    Text("Sin coincidencia segura (título y artista distintos, u otra versión)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                                }
-                                items(s.notFoundSongs, key = { "m${it.id}" }) { MissingRow(it, "Ignorar") { LibraryNormalizer.setIgnored(context, it, true) } }
-                                if (s.ignoredSongs.isNotEmpty()) item(key = "ignored") {
-                                    Text("Ignoradas: Normalizar no las revisa", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                                }
-                                items(s.ignoredSongs, key = { "i${it.id}" }) { MissingRow(it, "Revisar otra vez") { LibraryNormalizer.setIgnored(context, it, false) } }
                             }
                             return@Column
                         }
-                        Spacer(Modifier.height(8.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(Field.entries) { f ->
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Field.entries.forEach { f ->
                                 val count = s.proposals.count { f in it.changes }
-                                FilterChip(
+                                if (count > 0) FilterChip(
                                     selected = fields[f] == true, onClick = { fields[f] = fields[f] != true },
-                                    label = { Text("${f.label} ($count)") }, enabled = count > 0
+                                    label = { Text("${f.label} $count") },
+                                    leadingIcon = if (fields[f] == true) {
+                                        { Icon(Icons.Rounded.Check, null, Modifier.size(16.dp)) }
+                                    } else null
                                 )
                             }
                         }
@@ -220,19 +236,50 @@ fun LibraryNormalizerDialog(viewModel: MediaBrowserViewModel, title: String = "N
 }
 
 @Composable
-private fun MissingRow(song: com.kevshupp.kevmusicplayer.data.AudioFile, action: String, onAction: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+private fun MissingRow(
+    song: com.kevshupp.kevmusicplayer.data.AudioFile,
+    note: String?,
+    action: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onAction: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SongArt(song.uriString)
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(song.title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(listOf(song.artist, song.album).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            note?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.error) }
         }
-        TextButton(onClick = onAction) { Text(action, fontSize = 12.sp) }
+        Spacer(Modifier.width(8.dp))
+        SmallAction(action, icon, onAction)
+    }
+}
+
+@Composable
+private fun SongArt(uri: String) {
+    val art = rememberAlbumArt(uri, thumbnail = true)
+    Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(Color.Gray.copy(alpha = 0.2f))) {
+        art?.let { androidx.compose.foundation.Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
+    }
+}
+
+/** Botón pequeño con borde e icono: un texto suelto de color no se entendía como algo que se pudiera tocar. */
+@Composable
+private fun SmallAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.height(32.dp)) {
+        Icon(icon, null, Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, fontSize = 12.sp)
     }
 }
 
 @Composable
 private fun ProposalRow(p: LibraryNormalizer.Proposal, fields: Set<Field>, checked: Boolean, onIgnore: () -> Unit, onToggle: () -> Unit) {
-    val art = rememberAlbumArt(p.song.uriString, thumbnail = true)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
@@ -240,9 +287,7 @@ private fun ProposalRow(p: LibraryNormalizer.Proposal, fields: Set<Field>, check
         verticalAlignment = Alignment.Top
     ) {
         Checkbox(checked = checked, onCheckedChange = { onToggle() })
-        Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(Color.Gray.copy(alpha = 0.2f))) {
-            art?.let { androidx.compose.foundation.Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
-        }
+        SongArt(p.song.uriString)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(p.song.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -263,7 +308,10 @@ private fun ProposalRow(p: LibraryNormalizer.Proposal, fields: Set<Field>, check
                     color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis
                 )
             }
-            TextButton(onClick = onIgnore, contentPadding = PaddingValues(0.dp)) { Text("Ignorar esta canción", fontSize = 12.sp) }
+            Spacer(Modifier.height(6.dp))
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                SmallAction("Ignorar", Icons.Rounded.VisibilityOff, onIgnore)
+            }
         }
     }
 }

@@ -8,6 +8,7 @@ import com.kevshupp.kevmusicplayer.data.telegram.DeezerTrackSearch
 import com.kevshupp.kevmusicplayer.data.telegram.LibraryMatcher
 import com.kevshupp.kevmusicplayer.data.telegram.SongRepair
 import com.kevshupp.kevmusicplayer.playback.getPhysicalPath
+import com.kevshupp.kevmusicplayer.playback.safeReadAudioFile
 import com.kevshupp.kevmusicplayer.playback.writeMetadataWithTempFile
 import com.kevshupp.kevmusicplayer.playback.writeMp3TagsWithMp3Agic
 import kotlinx.coroutines.CoroutineScope
@@ -143,6 +144,9 @@ object LibraryNormalizer {
         val skipped = all.size - targets.size
         _state.value = State.Scanning(0, targets.size, 0)
         job = scope.launch {
+            // Se compara con lo que hay dentro del archivo: MediaStore devuelve disco×1000+pista, deja el año de
+            // muchos FLAC vacío y duplica géneros, y en una instalación nueva eso salía como cambios pendientes
+            val originals = targets.associateBy { it.id }
             val albums = HashMap<Long, JSONObject?>()
             val albumLock = Mutex()
             val gate = Semaphore(3)
@@ -151,10 +155,14 @@ object LibraryNormalizer {
             var notFound = 0
             val errorIds = java.util.Collections.synchronizedSet(HashSet<Long>())
             val counter = Mutex()
-            val results = targets.map { song ->
+            // Cada archivo se lee dentro de su turno: leerlos todos antes dejaba la barra quieta
+            val real = java.util.concurrent.ConcurrentHashMap<Long, AudioFile>()
+            val results = targets.map { original ->
                 async {
                     gate.withPermit {
                         ensureActive()
+                        val song = withFileTags(app, original)
+                        real[song.id] = song
                         val proposal = try {
                             propose(song, albums, albumLock)
                         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -178,13 +186,13 @@ object LibraryNormalizer {
                 }
             }.awaitAll()
             val deezerFound = results.filterNotNull().map { it.song.id }.toHashSet()
-            val backup = musicBrainzBackup(targets.filter { it.id !in deezerFound && it.id !in errorIds }.take(MB_BACKUP_MAX)) { _, _ -> }
+            val backup = musicBrainzBackup(targets.mapNotNull { real[it.id] }.filter { it.id !in deezerFound && it.id !in errorIds }.take(MB_BACKUP_MAX)) { _, _ -> }
             notFound -= backup.size
             val matched = unifyAlbumNames(all, results.filterNotNull() + backup)
             val withChanges = matched.filter { it.changes.isNotEmpty() }
             // Correctas y no encontradas quedan recordadas; las que tienen cambios, cuando se apliquen
             val marks = HashMap<Long, Pair<AudioFile, String>>()
-            matched.filter { it.changes.isEmpty() }.forEach { marks[it.song.id] = it.song to STATUS_OK }
+            matched.filter { it.changes.isEmpty() }.forEach { marks[it.song.id] = (originals[it.song.id] ?: it.song) to STATUS_OK }
             val matchedIds = matched.map { it.song.id }.toHashSet()
             val notFoundSongs = targets.filter { it.id !in matchedIds && it.id !in errorIds }
             val errorSongs = targets.filter { it.id in errorIds }
@@ -192,6 +200,18 @@ object LibraryNormalizer {
             if (isActive) runCatching { saveMarks(app, marks) }
             _state.value = State.Review(withChanges, notFound, matched.size - withChanges.size, targets.size, skipped, notFoundSongs, errorSongs, ignoredSongs)
         }
+    }
+
+    /** La canción con la pista, el año y el género que de verdad tiene el archivo. */
+    private fun withFileTags(context: Context, song: AudioFile): AudioFile {
+        val tag = runCatching { safeReadAudioFile(File(getPhysicalPath(context, song.id, song.uriString)!!)).tag }.getOrNull()
+        fun read(key: FieldKey) = runCatching { tag?.getFirst(key) }.getOrNull().orEmpty().replace("\uFEFF", "").trim()
+        return song.copy(
+            // Sin % 1000: si el archivo tiene "1008" (se escribió así antes), se propone corregirlo
+            track = read(FieldKey.TRACK).substringBefore('/').toIntOrNull()?.takeIf { it > 0 } ?: (song.track % 1000),
+            year = read(FieldKey.YEAR).take(4).ifBlank { song.year },
+            genre = read(FieldKey.GENRE).ifBlank { song.genre }
+        )
     }
 
     /** Clave del álbum sin mayúsculas ni tildes: "WINGS" y "wings" son el mismo. */
@@ -210,7 +230,9 @@ object LibraryNormalizer {
     private fun unifyAlbumNames(all: List<AudioFile>, proposals: List<Proposal>): List<Proposal> {
         val byId = proposals.associateBy { it.song.id }.toMutableMap()
         fun finalAlbum(s: AudioFile) = byId[s.id]?.changes?.get(Field.Album) ?: s.album
-        all.filter { !isUnknown(it.album) }.groupBy { albumKey(it.album) }.values.forEach { group ->
+        // Con el artista principal: el "Golden" de Jungkook y el de Romeo Santos son discos distintos
+        all.filter { !isUnknown(it.album) }
+            .groupBy { albumKey(it.album) to LibraryMatcher.normalize(it.artist.substringBefore(",")) }.values.forEach { group ->
             val names = group.map { finalAlbum(it) }
             if (names.distinct().size < 2) return@forEach
             val canonical = group.mapNotNull { byId[it.id]?.changes?.get(Field.Album) }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
@@ -366,6 +388,7 @@ object LibraryNormalizer {
             offer(Field.Year, (track.optString("release_date").ifBlank { album?.optString("release_date").orEmpty() }).take(4).takeIf { it.length == 4 && it != "0000" })
             offer(Field.Track, track.optInt("track_position").takeIf { it > 0 }?.toString())
         }
+        if (song.track >= 1000 && Field.Track !in changes) offer(Field.Track, (song.track % 1000).toString())
 
         // Género: siempre el de Deezer (ya en el idioma del teléfono), porque a menudo viene mal o en otro idioma
         // ("Aziatische Muziek"). Se revisa antes de aplicar y se puede desmarcar
@@ -405,7 +428,7 @@ object LibraryNormalizer {
                 val album = c[Field.Album] ?: s.album
                 val genre = c[Field.Genre] ?: s.genre
                 val year = c[Field.Year] ?: s.year
-                val track = c[Field.Track]?.toIntOrNull() ?: s.track
+                val track = c[Field.Track]?.toIntOrNull() ?: (s.track % 1000)
                 val error = runCatching { writeTags(app, s, title, artist, album, genre, year, track) }.getOrElse { it.message ?: "Error al escribir" }
                 if (error == null) {
                     val path = getPhysicalPath(app, s.id, s.uriString)

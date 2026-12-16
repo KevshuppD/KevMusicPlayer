@@ -107,6 +107,30 @@ private fun localHits(
     return hits
 }
 
+/** Lo que sale de recorrer toda la biblioteca. Se calcula fuera del hilo principal: al abrir Buscar se notaba. */
+private class SearchData(
+    val splitter: ArtistSplitter,
+    val libraryArtists: Set<String>,
+    val topArtists: List<String>,
+    val lastPlayed: List<AudioFile>
+)
+
+/** La última calculada: al volver a Buscar se pinta al momento mientras se rehace. */
+private var cachedSearchData: SearchData? = null
+
+private fun searchData(songs: List<AudioFile>): SearchData {
+    val splitter = ArtistSplitter(songs.map { it.artist }.distinct())
+    val split = songs.map { splitter.split(it.artist) to it.playCount }
+    val top = split.flatMap { (names, plays) -> names.map { it to plays } }
+        .filterNot { LibraryNormalizer.isUnknown(it.first) }
+        .groupBy({ it.first }, { it.second })
+        .entries.sortedByDescending { it.value.sum() }.take(6).map { it.key }
+    return SearchData(
+        splitter, split.flatMap { it.first }.toSet(), top,
+        songs.filter { it.lastPlayed > 0 }.sortedByDescending { it.lastPlayed }.take(8)
+    )
+}
+
 private object RecentSearches {
     private const val KEY = "recent"
     private fun prefs(context: Context) = context.getSharedPreferences("search_prefs", Context.MODE_PRIVATE)
@@ -121,7 +145,7 @@ private object RecentSearches {
 }
 
 /**
- * Buscador en una sola lista (interruptor `unified_search`): canciones, artistas, álbumes y listas mezclados, y con
+ * Buscador en una sola lista (botón «Buscar» de la barra inferior): canciones, artistas, álbumes y listas mezclados, y con
  * el modo bajo demanda también lo que no tienes. Primero lo tuyo que empieza como lo escrito, después lo que mejor
  * coincide; a igualdad, lo tuyo y lo que más escuchas. [onOpenLibrary] recibe el tipo de vista de la Biblioteca ("Artist", "Album", "Playlist") y su nombre.
  */
@@ -150,6 +174,7 @@ fun SearchScreen(
     val filter = SearchFilter.valueOf(filterName)
 
     var recents by remember { mutableStateOf(RecentSearches.load(context)) }
+    var allRecents by rememberSaveable { mutableStateOf(false) }
     fun remember() {
         val text = query.trim()
         if (text.isEmpty()) return
@@ -160,16 +185,20 @@ fun SearchScreen(
     BackHandler(enabled = isActive) { if (query.isNotEmpty()) setQuery("") else onTabSelected("home") }
 
     val songs = viewModel?.audioFilesWithStats ?: audioFiles
-    val splitter = remember(songs.size) { ArtistSplitter(songs.map { it.artist }.distinct()) }
+    val data by produceState(cachedSearchData, songs, songs.size) {
+        val files = songs.toList()
+        value = withContext(Dispatchers.Default) { searchData(files) }.also { cachedSearchData = it }
+    }
     val playlists = viewModel?.playlists?.map { it.key to it.value.size }.orEmpty()
     val index = viewModel?.searchIndex
-    val local by produceState(emptyList<Hit>(), query, songs, splitter, playlists, index) {
+    val local by produceState(emptyList<Hit>(), query, songs, data, playlists, index) {
+        val splitter = data?.splitter ?: return@produceState
         val files = songs.toList()
         value = withContext(Dispatchers.Default) { localHits(files, splitter, playlists, index, query) }
     }
 
     val onlineSongs = rememberOnDemandSearch(query, audioFiles)
-    val libraryArtists = remember(songs, splitter) { songs.flatMap { splitter.split(it.artist) }.toSet() }
+    val libraryArtists = data?.libraryArtists.orEmpty()
     val onlineArtists = rememberOnDemandArtistSearch(query, libraryArtists)
     val onlineAlbums = rememberOnDemandAlbumSearch(query, audioFiles)
 
@@ -206,13 +235,8 @@ fun SearchScreen(
             }
         }
     }
-    val topArtists = remember(songs, splitter) {
-        songs.flatMap { s -> splitter.split(s.artist).map { it to s.playCount } }
-            .filterNot { LibraryNormalizer.isUnknown(it.first) }
-            .groupBy({ it.first }, { it.second })
-            .entries.sortedByDescending { it.value.sum() }.take(6).map { it.key }
-    }
-    val lastPlayed = remember(songs) { songs.filter { it.lastPlayed > 0 }.sortedByDescending { it.lastPlayed }.take(8) }
+    val topArtists = data?.topArtists.orEmpty()
+    val lastPlayed = data?.lastPlayed.orEmpty()
     val queue = remember(results) { results.filterIsInstance<Hit.Song>().map { it.song } }
     val loading = onlineSongs.loading || onlineArtists.loading || onlineAlbums.loading
 
@@ -296,7 +320,7 @@ fun SearchScreen(
             ) {
                 if (query.isBlank()) {
                     if (recents.isNotEmpty()) item(key = "recent_header") { SearchHeader(getLocalized("Búsquedas recientes", "Recent searches")) }
-                    items(recents, key = { "r$it" }) { text ->
+                    items(if (allRecents) recents else recents.take(5), key = { "r$it" }) { text ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth().clickable { setQuery(text); focus.clearFocus() }.padding(start = 8.dp)
@@ -307,6 +331,13 @@ fun SearchScreen(
                             IconButton(onClick = { recents = recents - text; RecentSearches.save(context, recents) }) {
                                 Icon(Icons.Rounded.Close, getLocalized("Quitar", "Remove"), tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f))
                             }
+                        }
+                    }
+                    if (recents.size > 5) item(key = "recent_more") {
+                        TextButton(onClick = { allRecents = !allRecents }, modifier = Modifier.padding(start = 4.dp)) {
+                            Icon(if (allRecents) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (allRecents) getLocalized("Ver menos", "Show less") else getLocalized("Ver más (${recents.size - 5})", "Show more (${recents.size - 5})"))
                         }
                     }
                     if (topArtists.isNotEmpty()) item(key = "top_header") { SearchHeader(getLocalized("Tus artistas", "Your artists")) }

@@ -399,12 +399,6 @@ fun SettingsScreen(
                 icon = Icons.Rounded.BlurOn
             ),
             SettingSearchItem(
-                title = getLocalized("Buscador unificado", "Unified search"),
-                description = getLocalized("Botón Buscar en la barra inferior", "Search button in the bottom bar"),
-                categoryKey = "general",
-                icon = Icons.Rounded.Search
-            ),
-            SettingSearchItem(
                 title = getLocalized("Personalizar Reproductor", "Customize Player"),
                 description = getLocalized("Fondo dinámico, intensidad del glow, bordes y visualizador", "Dynamic background, glow intensity, borders, and visualizer"),
                 categoryKey = "general",

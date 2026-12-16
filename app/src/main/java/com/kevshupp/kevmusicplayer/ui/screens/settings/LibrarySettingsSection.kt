@@ -353,20 +353,18 @@ fun LibrarySettingsSection(
                     )
                 }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 12.dp))
-            // Excluded Folders Section
             HorizontalDivider(
                 color = settingsDividerColor(),
                 modifier = Modifier.padding(vertical = 12.dp)
             )
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { setShowFolderList(!showFolderList) }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            // Solo se listan las excluidas: la lista con todas las carpetas parecía decir que todas lo estaban
+            var pickingExcluded by remember { mutableStateOf(false) }
+            fun saveExcluded(list: List<String>) {
+                setExcludedFolders(list)
+                viewModel.setExcludedFolders(list)
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = getLocalized("CARPETAS EXCLUIDAS", "EXCLUDED FOLDERS"),
                     fontSize = 12.sp,
@@ -381,81 +379,39 @@ fun LibrarySettingsSection(
                         "Hide folders from library (e.g. WhatsApp Audio, ringtones)."
                     )
                 )
-                Spacer(modifier = Modifier.width(4.dp))
-                Icon(
-                    imageVector = if (showFolderList) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = null,
-                    tint = settingsTextColor()
+            }
+            Spacer(Modifier.height(6.dp))
+            if (excludedFolders.isEmpty()) {
+                Text(
+                    getLocalized("Ninguna: se muestra toda tu música.", "None: all your music is shown."),
+                    fontSize = 13.sp, color = settingsTextMutedColor()
                 )
             }
-
-            if (showFolderList) {
-                Spacer(modifier = Modifier.height(8.dp))
-                if (deviceFolders.isEmpty()) {
-                    Text(
-                        text = getLocalized("No se encontraron carpetas con música.", "No music folders found."),
-                        fontSize = 12.sp,
-                        color = settingsTextMutedColor()
-                    )
-                } else {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        deviceFolders.forEach { folderPath ->
-                            val isExcluded = excludedFolders.contains(folderPath)
-                            val folderName = folderPath.substringAfterLast("/")
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(settingsDividerColor())
-                                    .clickable {
-                                        val newList = if (isExcluded) {
-                                            excludedFolders - folderPath
-                                        } else {
-                                            excludedFolders + folderPath
-                                        }
-                                        setExcludedFolders(newList)
-                                        viewModel.setExcludedFolders(newList)
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Checkbox(
-                                    checked = isExcluded,
-                                    onCheckedChange = { checked ->
-                                        val newList = if (checked) {
-                                            excludedFolders + folderPath
-                                        } else {
-                                            excludedFolders - folderPath
-                                        }
-                                        setExcludedFolders(newList)
-                                        viewModel.setExcludedFolders(newList)
-                                    },
-                                    colors = CheckboxDefaults.colors(
-                                        checkedColor = MaterialTheme.colorScheme.primary,
-                                        uncheckedColor = settingsTextMutedColor()
-                                    )
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = folderName,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = settingsTextColor()
-                                    )
-                                    Text(
-                                        text = folderPath,
-                                        fontSize = 10.sp,
-                                        color = settingsTextMutedColor()
-                                    )
-                                }
-                            }
-                        }
+            excludedFolders.forEach { folderPath ->
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(RoundedCornerShape(12.dp))
+                        .background(settingsDividerColor()).padding(start = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                        Text(folderPath.substringAfterLast('/'), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = settingsTextColor())
+                        Text(folderPath.removePrefix("/storage/emulated/0/"), fontSize = 10.sp, color = settingsTextMutedColor())
+                    }
+                    IconButton(onClick = { saveExcluded(excludedFolders - folderPath) }) {
+                        Icon(Icons.Rounded.Close, getLocalized("Dejar de excluir", "Stop excluding"), tint = settingsTextColor())
                     }
                 }
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { pickingExcluded = true },
+                shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().height(46.dp)
+            ) { Text(getLocalized("Excluir carpetas…", "Exclude folders…"), fontWeight = FontWeight.Bold) }
+            if (pickingExcluded) {
+                com.kevshupp.kevmusicplayer.ui.screens.dialogs.ExcludeFoldersDialog(
+                    folders = deviceFolders, excluded = excludedFolders,
+                    onSave = { saveExcluded(it) }, onDismiss = { pickingExcluded = false }
+                )
             }
         }
     }
@@ -736,36 +692,39 @@ fun LibrarySettingsSection(
 
     }
     if (libTab == "tools") {
+        // Ordenadas por tarea: Normalizar destacado y el resto en grupos con título. Letras y Organizar se despliegan
+        var openTool by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
         // Solo el editor de etiquetas: Normalizar y las carátulas necesitan datos que únicamente da Deezer
         var metadataProvider by remember { mutableStateOf(com.kevshupp.kevmusicplayer.data.MetadataProvider.current(context)) }
-        Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-            Text(getLocalized("Proveedor de metadatos", "Metadata provider"), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-            Text(
-                getLocalized("Dónde busca título, artista y álbum el editor de etiquetas.", "Where the tag editor looks up title, artist and album."),
-                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                com.kevshupp.kevmusicplayer.data.MetadataProvider.entries.forEach { provider ->
-                    FilterChip(
-                        selected = metadataProvider == provider,
-                        onClick = {
-                            metadataProvider = provider
-                            settingsPrefs.edit().putString(com.kevshupp.kevmusicplayer.data.MetadataProvider.PREF, provider.key).apply()
-                        },
-                        label = { Text(provider.label) }
-                    )
-                }
-            }
-        }
-        // Herramientas en filas de una línea: las de una sola acción abren su diálogo al tocarlas; Letras y
-        // Organizar se despliegan para mostrar sus botones
-        var openTool by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
         Card(
             shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = settingsCardContainerColor()),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+            Column(Modifier.padding(18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.AutoFixHigh, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text(getLocalized("Normalizar biblioteca", "Normalize library"), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    getLocalized("Corrige títulos, artistas, álbumes, géneros y años con Deezer. Revisas antes de aplicar.", "Fixes titles, artists, albums, genres and years with Deezer. You review before applying."),
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                )
+                Spacer(Modifier.height(14.dp))
+                Button(
+                    onClick = onNormalizeLibrary, enabled = !isScanning && !isRenaming,
+                    shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().height(46.dp)
+                ) { Text(getLocalized("Revisar etiquetas", "Review tags"), fontWeight = FontWeight.Bold) }
+            }
+        }
+
+        ToolGroup(getLocalized("Completar lo que falta", "Fill in what's missing")) {
+                ToolRow(Icons.Rounded.ImageSearch, getLocalized("Portadas faltantes", "Missing covers"),
+                    getLocalized("Descarga carátulas en HD desde Deezer", "Download HD covers from Deezer"),
+                    enabled = !isScanning && !isRenaming, onClick = onFindMissingCovers)
+                ToolDivider()
                 ToolRow(
                     Icons.Rounded.Lyrics, getLocalized("Letras de la biblioteca", "Library lyrics"),
                     if (viewModel.isDownloadingAllLyrics.value) getLocalized("Descargando…", "Downloading…")
@@ -875,7 +834,23 @@ fun LibrarySettingsSection(
                 }
             }
                 }
+        }
+
+        ToolGroup(getLocalized("Limpiar", "Clean up")) {
+                ToolRow(Icons.Rounded.ContentCopy, getLocalized("Buscar duplicados", "Find duplicates"),
+                    getLocalized("Mismo título y artista, conserva la mejor calidad", "Same title and artist, keeps the best quality"),
+                    enabled = !isScanning && !isRenaming, onClick = onFindDuplicates)
                 ToolDivider()
+                ToolRow(Icons.Rounded.VerifiedUser, getLocalized("Verificar integridad", "Verify integrity"),
+                    getLocalized("Archivos dañados, cortados o con audio perdido", "Damaged, truncated or missing-audio files"),
+                    enabled = !isScanning && !isRenaming, onClick = onCheckIntegrity)
+                ToolDivider()
+                ToolRow(Icons.Rounded.Timer, getLocalized("Canciones cortas", "Short songs"),
+                    getLocalized("Audios de WhatsApp, tonos e incompletas", "WhatsApp audio, ringtones and incomplete files"),
+                    enabled = !isScanning && !isRenaming, onClick = onFindShortSongs)
+        }
+
+        ToolGroup(getLocalized("Archivos", "Files")) {
                 ToolRow(
                     Icons.AutoMirrored.Rounded.DriveFileMove, getLocalized("Organizar y renombrar", "Organize & rename"),
                     if (isRenaming) getLocalized("Trabajando…", "Working…")
@@ -1112,26 +1087,20 @@ fun LibrarySettingsSection(
                 }
             }
                 }
-                ToolDivider()
-                ToolRow(Icons.Rounded.ContentCopy, getLocalized("Buscar duplicados", "Find duplicates"),
-                    getLocalized("Mismo título y artista, conserva la mejor calidad", "Same title and artist, keeps the best quality"),
-                    enabled = !isScanning && !isRenaming, onClick = onFindDuplicates)
-                ToolDivider()
-                ToolRow(Icons.Rounded.VerifiedUser, getLocalized("Verificar integridad", "Verify integrity"),
-                    getLocalized("Archivos dañados, cortados o con audio perdido", "Damaged, truncated or missing-audio files"),
-                    enabled = !isScanning && !isRenaming, onClick = onCheckIntegrity)
-                ToolDivider()
-                ToolRow(Icons.Rounded.Timer, getLocalized("Canciones cortas", "Short songs"),
-                    getLocalized("Audios de WhatsApp, tonos e incompletas", "WhatsApp audio, ringtones and incomplete files"),
-                    enabled = !isScanning && !isRenaming, onClick = onFindShortSongs)
-                ToolDivider()
-                ToolRow(Icons.Rounded.ImageSearch, getLocalized("Portadas faltantes", "Missing covers"),
-                    getLocalized("Descarga carátulas en HD desde Deezer", "Download HD covers from Deezer"),
-                    enabled = !isScanning && !isRenaming, onClick = onFindMissingCovers)
-                ToolDivider()
-                ToolRow(Icons.Rounded.AutoFixHigh, getLocalized("Normalizar con Deezer", "Normalize with Deezer"),
-                    getLocalized("Corrige títulos, artistas, álbumes y años", "Fixes titles, artists, albums and years"),
-                    enabled = !isScanning && !isRenaming, onClick = onNormalizeLibrary)
+        }
+
+        ToolGroup(getLocalized("Fuente del editor de etiquetas", "Tag editor source")) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.kevshupp.kevmusicplayer.data.MetadataProvider.entries.forEach { provider ->
+                    FilterChip(
+                        selected = metadataProvider == provider,
+                        onClick = {
+                            metadataProvider = provider
+                            settingsPrefs.edit().putString(com.kevshupp.kevmusicplayer.data.MetadataProvider.PREF, provider.key).apply()
+                        },
+                        label = { Text(provider.label) }
+                    )
+                }
             }
         }
     }
@@ -2384,6 +2353,22 @@ fun LibrarySettingsSection(
             }
         }
     }
+    }
+}
+
+/** Título de grupo y tarjeta con sus filas. */
+@Composable
+private fun ToolGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            title, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 6.dp)
+        )
+        Card(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = settingsCardContainerColor()),
+            modifier = Modifier.fillMaxWidth()
+        ) { Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), content = content) }
     }
 }
 
