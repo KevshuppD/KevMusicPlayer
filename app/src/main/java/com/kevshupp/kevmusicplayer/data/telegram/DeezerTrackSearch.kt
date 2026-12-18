@@ -2,6 +2,8 @@ package com.kevshupp.kevmusicplayer.data.telegram
 
 import com.kevshupp.kevmusicplayer.data.HttpClients
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
@@ -28,7 +30,9 @@ data class DeezerAlbum(
     val trackCount: Int,
     val recordType: String,
     val year: String = "",
-    val releaseDate: String = ""
+    val releaseDate: String = "",
+    /** Fans ("me gusta") de una lista; 0 si no se conoce. */
+    val fans: Int = 0
 )
 
 data class DeezerArtist(
@@ -81,6 +85,34 @@ object DeezerTrackSearch {
         if (query.isBlank()) return emptyList()
         val data = getData("$API/search/album", "q" to query.trim(), "limit" to "$limit", cacheTtlMs = SEARCH_CACHE_TTL_MS)
         return (0 until data.length()).mapNotNull { i -> data.optJSONObject(i)?.let(::parseAlbum) }.distinctBy { it.id }
+    }
+
+    /**
+     * Listas públicas de Deezer (oficiales y de usuarios) como [DeezerAlbum] de tipo `playlist`, ordenadas por fans.
+     * La búsqueda no trae los fans: se piden en paralelo a `/playlist/{id}` (en caché) para las primeras [limit].
+     */
+    suspend fun searchPlaylists(query: String, limit: Int = 12): List<DeezerAlbum> {
+        if (query.isBlank()) return emptyList()
+        val data = getData("$API/search/playlist", "q" to query.trim(), "limit" to "$limit", cacheTtlMs = SEARCH_CACHE_TTL_MS)
+        val found = (0 until data.length()).mapNotNull { i ->
+            val p = data.optJSONObject(i) ?: return@mapNotNull null
+            if (p.optInt("nb_tracks") <= 0 || p.optString("title").isBlank()) return@mapNotNull null
+            DeezerAlbum(
+                p.optLong("id"), p.optString("title"), p.optJSONObject("user")?.optString("name").orEmpty().ifBlank { "Deezer" },
+                p.optString("picture_medium"), p.optInt("nb_tracks"), "playlist", fans = p.optInt("fans")
+            )
+        }.distinctBy { it.id }
+        return kotlinx.coroutines.coroutineScope {
+            found.map { l ->
+                async {
+                    if (l.fans > 0) l else try {
+                        l.copy(fans = getObject("$API/playlist/${l.id}", cacheTtlMs = SEARCH_CACHE_TTL_MS).optInt("fans"))
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) { l }
+                }
+            }.awaitAll()
+        }.sortedByDescending { it.fans }
     }
 
     suspend fun searchArtists(query: String, limit: Int = 20): List<DeezerArtist> {

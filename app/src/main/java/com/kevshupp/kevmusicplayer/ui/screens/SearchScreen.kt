@@ -57,6 +57,7 @@ private sealed class Hit(val filter: SearchFilter, val key: String, val score: I
     class OnlineSong(val track: com.kevshupp.kevmusicplayer.data.telegram.DeezerTrack, score: Int) : Hit(SearchFilter.SONGS, "os${track.id}", score, 0, true)
     class OnlineArtist(val artist: com.kevshupp.kevmusicplayer.data.telegram.DeezerArtist, score: Int) : Hit(SearchFilter.ARTISTS, "oar${artist.id}", score, 0, true)
     class OnlineAlbum(val album: DeezerAlbum, score: Int) : Hit(SearchFilter.ALBUMS, "oal${album.id}", score, 0, true)
+    class OnlinePlaylist(val list: DeezerAlbum) : Hit(SearchFilter.PLAYLISTS, "opl${list.id}", 1, list.fans, true)
 }
 
 private fun plain(text: String) = text.stripAccents().lowercase().trim()
@@ -70,6 +71,13 @@ private fun matchScore(q: String, words: List<String>, name: String, by: String)
         words.all { it in full } -> 1
         else -> 0
     }
+}
+
+private fun fansText(fans: Int) = when {
+    fans <= 0 -> ""
+    fans >= 1_000_000 -> " · ♥ %.1fM".format(fans / 1_000_000.0)
+    fans >= 1_000 -> " · ♥ ${fans / 1_000}k"
+    else -> " · ♥ $fans"
 }
 
 private val spaces = Regex("\\s+")
@@ -202,7 +210,9 @@ fun SearchScreen(
     val onlineArtists = rememberOnDemandArtistSearch(query, libraryArtists)
     val onlineAlbums = rememberOnDemandAlbumSearch(query, audioFiles)
 
-    val results = remember(local, onlineSongs.tracks, onlineArtists.artists, onlineAlbums.albums, filter, query) {
+    val onlinePlaylists = rememberOnDemandPlaylistSearch(query, enabled = filter == SearchFilter.PLAYLISTS)
+
+    val results = remember(local, onlineSongs.tracks, onlineArtists.artists, onlineAlbums.albums, onlinePlaylists.playlists, filter, query) {
         val q = plain(query)
         if (q.isEmpty()) return@remember emptyList<Hit>()
         val words = q.split(spaces)
@@ -211,7 +221,8 @@ fun SearchScreen(
         val online: List<Hit> = onlineSongs.tracks.map { Hit.OnlineSong(it, score(it.title, it.artist)) } +
             onlineArtists.artists.distinctBy { plain(it.name) }.map { Hit.OnlineArtist(it, score(it.name)) } +
             onlineAlbums.albums.filter { onlineAlbums.dialogState.matcher.albumSongCount(it) == 0 }
-                .map { Hit.OnlineAlbum(it, score(it.title, it.artist)) }
+                .map { Hit.OnlineAlbum(it, score(it.title, it.artist)) } +
+            onlinePlaylists.playlists.map { Hit.OnlinePlaylist(it) }
         // Orden estable: en línea conserva el orden de relevancia de Deezer
         val ranked = (local + online).sortedWith(
             // Lo tuyo que empieza como lo escrito gana a un exacto en línea ("kidd": antes Kidd Voodoo que un "Kidd"
@@ -220,7 +231,7 @@ fun SearchScreen(
                 .thenBy { it.online }.thenByDescending { it.plays }
         )
         if (filter != SearchFilter.ALL) ranked.filter { it.filter == filter }
-        else {
+        else ranked.filterNot { it is Hit.OnlinePlaylist }.let { ranked ->
             // En "Todo", un tope por tipo para que las canciones no tapen lo demás
             val seen = HashMap<Pair<SearchFilter, Boolean>, Int>()
             ranked.filter { hit ->
@@ -238,7 +249,7 @@ fun SearchScreen(
     val topArtists = data?.topArtists.orEmpty()
     val lastPlayed = data?.lastPlayed.orEmpty()
     val queue = remember(results) { results.filterIsInstance<Hit.Song>().map { it.song } }
-    val loading = onlineSongs.loading || onlineArtists.loading || onlineAlbums.loading
+    val loading = onlineSongs.loading || onlineArtists.loading || onlineAlbums.loading || onlinePlaylists.loading
 
     var optionsFor by remember { mutableStateOf<AudioFile?>(null) }
     var playlistFor by remember { mutableStateOf<AudioFile?>(null) }
@@ -415,6 +426,12 @@ fun SearchScreen(
                                 online = true,
                                 onClick = { remember(); focus.clearFocus(); onlineAlbums.dialogState.openAlbum = hit.album }
                             ) { OnlineArt(hit.album.cover, RoundedCornerShape(12.dp)) }
+                            is Hit.OnlinePlaylist -> SearchRow(
+                                title = hit.list.title,
+                                subtitle = getLocalized("Lista · ${hit.list.artist} · ${hit.list.trackCount} canciones" + fansText(hit.list.fans), "Playlist · ${hit.list.artist} · ${hit.list.trackCount} songs" + fansText(hit.list.fans)),
+                                online = true,
+                                onClick = { remember(); focus.clearFocus(); onlineAlbums.dialogState.openAlbum = hit.list }
+                            ) { OnlineArt(hit.list.cover, RoundedCornerShape(12.dp)) }
                         }
                     }
                     if (loading) item(key = "loading") {

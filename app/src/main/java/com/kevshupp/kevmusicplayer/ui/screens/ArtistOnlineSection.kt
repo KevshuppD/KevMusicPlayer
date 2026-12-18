@@ -574,6 +574,31 @@ fun rememberOnDemandAlbumSearch(query: String, librarySongs: List<AudioFile>): O
     return OnDemandAlbumSearchState(albums, loading, dialogState)
 }
 
+/** Listas de Deezer para una búsqueda (modo bajo demanda). Se abren con el diálogo de álbum. */
+class OnDemandPlaylistSearchState(val playlists: List<DeezerAlbum>, val loading: Boolean)
+
+@Composable
+fun rememberOnDemandPlaylistSearch(query: String, enabled: Boolean = true): OnDemandPlaylistSearchState {
+    val ready = rememberOnDemandReady(query.isBlank()) && enabled
+    var lists by remember { mutableStateOf(OnlineSearchMemory.get<DeezerAlbum>("playlist", query).orEmpty()) }
+    var loading by remember { mutableStateOf(false) }
+    LaunchedEffect(query, ready) {
+        val hit = if (ready && query.isNotBlank()) OnlineSearchMemory.get<DeezerAlbum>("playlist", query) else null
+        lists = hit.orEmpty()
+        loading = false
+        if (!ready || query.isBlank() || hit != null) return@LaunchedEffect
+        kotlinx.coroutines.delay(600)
+        loading = true
+        lists = try {
+            DeezerTrackSearch.searchPlaylists(query.trim()).also { OnlineSearchMemory.put("playlist", query, it) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) { emptyList() }
+        loading = false
+    }
+    return OnDemandPlaylistSearchState(lists, loading)
+}
+
 /** Álbumes de Deezer al final de la cuadrícula de álbumes, sin cabecera propia. */
 fun androidx.compose.foundation.lazy.grid.LazyGridScope.onDemandAlbumSection(
     state: OnDemandAlbumSearchState,
