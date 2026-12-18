@@ -895,20 +895,19 @@ fun LibraryScreen(
                             ) {
                             when (tab) {
                                 "Songs" -> {
-                                    val onDemand = rememberOnDemandSearch(searchQuery, audioFiles)
-                                    // Lo que responde mejor a la búsqueda que tu biblioteca va arriba; el resto, al final
-                                    val onDemandSplit = remember(onDemand.tracks, filteredFiles, searchQuery) {
-                                        splitOnDemandByRelevance(onDemand.tracks, filteredFiles, searchQuery)
+                                    // Solo lo tuyo: la biblioteca y las canciones temporales (lo en línea se busca en Buscar)
+                                    val context = androidx.compose.ui.platform.LocalContext.current
+                                    val temporary = remember(searchQuery, audioFiles.size) {
+                                        val words = com.kevshupp.kevmusicplayer.data.telegram.LibraryMatcher.normalize(searchQuery).split(' ').filter { it.isNotBlank() }
+                                        if (words.isEmpty()) emptyList() else com.kevshupp.kevmusicplayer.data.telegram.OnDemandTracks.temporarySongs(context).filter {
+                                            val text = com.kevshupp.kevmusicplayer.data.telegram.LibraryMatcher.normalize("${it.title} ${it.artist} ${it.album}")
+                                            words.all { w -> w in text }
+                                        }
                                     }
+                                    val shownSongs = if (temporary.isEmpty()) filteredFiles else filteredFiles + temporary
                                     SongListView(
-                                        songs = filteredFiles,
+                                        songs = shownSongs,
                                         listState = songsListState,
-                                        headerContent = if (searchQuery.isBlank() || onDemandSplit.first.isEmpty()) null else {
-                                            { onDemandSection(onDemand, Int.MAX_VALUE, viewModel, getLocalized, isCompact, librarySongStyle, onDemandSplit.first, showLoading = false) }
-                                        },
-                                        footerContent = if (searchQuery.isBlank()) null else {
-                                            { onDemandSection(onDemand, Int.MAX_VALUE, viewModel, getLocalized, isCompact, librarySongStyle, onDemandSplit.second) }
-                                        },
                                         isCompact = isCompact,
                                         songStyle = librarySongStyle,
                                         bottomPadding = bottomBarPadding,
@@ -951,16 +950,12 @@ fun LibraryScreen(
                                             isMultiSelectMode = newSelection.isNotEmpty()
                                         },
                                         onPlayDirectly = { song ->
-                                            onFileClick(song, filteredFiles)
+                                            onFileClick(song, shownSongs)
                                         }
                                     )
                                 }
                                 "Albums" -> {
-                                    val onlineAlbums = rememberOnDemandAlbumSearch(searchQuery, audioFiles)
                                     AlbumGridView(
-                                        footerContent = if (searchQuery.isBlank()) null else {
-                                            { onDemandAlbumSection(onlineAlbums, getLocalized) }
-                                        },
                                         albums = albums,
                                         bottomPadding = bottomBarPadding,
                                         onAlbumClick = { navigateToSubView(SubView.AlbumDetail(it)) },
@@ -969,14 +964,9 @@ fun LibraryScreen(
                                         onEditAlbum = { name, songs -> albumToEdit = Pair(name, songs) },
                                         onShowAlbumInfo = { name, songs -> albumToShowInfo = Pair(name, songs) }
                                     )
-                                    ArtistOnlineAlbumDialog(onlineAlbums.dialogState, viewModel, { onFileClick(it, listOf(it)) }, getLocalized)
                                 }
                                 "Artists" -> {
-                                    val onlineArtists = rememberOnDemandArtistSearch(searchQuery, artists.keys)
                                     ArtistListView(
-                                        footerContent = if (searchQuery.isBlank()) null else {
-                                            { onDemandArtistSection(onlineArtists, getLocalized) { navigateToSubView(SubView.ArtistDetail(it)) } }
-                                        },
                                         artists = artists,
                                         query = searchQuery,
                                         bottomPadding = bottomBarPadding,
