@@ -72,6 +72,8 @@ class IntegrityCheckerManager(
                                 withContext(Dispatchers.Main) {
                                     verifyIntegrityCurrent.value = count
                                     verifyIntegrityCurrentName.value = song.title
+                                    com.kevshupp.kevmusicplayer.data.BackgroundTasks.progress("integrity",
+                                        com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("Verificando integridad", "Checking integrity"), count, totalSize, song.title)
                                 }
                             }
                         }

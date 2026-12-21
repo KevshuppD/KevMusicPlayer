@@ -18,6 +18,8 @@ class KevMusicPlayerApplication : Application(), ImageLoaderFactory {
         super.onCreate()
         com.kevshupp.kevmusicplayer.data.telegram.DeezerTrackSearch.cacheDir = cacheDir
         instance = this
+        com.kevshupp.kevmusicplayer.data.BackgroundTasks.init(this)
+        com.kevshupp.kevmusicplayer.data.BackgroundTaskWatchers.start()
         com.kevshupp.kevmusicplayer.data.KnownArtists.init(this)
         com.kevshupp.kevmusicplayer.data.soulseek.SoulseekManager.init(this)
         

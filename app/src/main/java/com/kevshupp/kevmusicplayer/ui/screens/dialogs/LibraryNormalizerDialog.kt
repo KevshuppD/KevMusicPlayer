@@ -108,8 +108,8 @@ fun LibraryNormalizerDialog(viewModel: MediaBrowserViewModel, title: String = "N
                             modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
                         )
                         Spacer(Modifier.height(12.dp))
-                        Text("Buscando en Deezer… ${s.done} de ${s.total}", fontWeight = FontWeight.SemiBold)
-                        Text("${s.found} encontradas · puedes cerrar, el análisis sigue", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (s.phase == null) "Buscando en Deezer… ${s.done} de ${s.total}" else "Completando con ${s.phase}… ${s.done} de ${s.total}", fontWeight = FontWeight.SemiBold)
+                        Text(if (s.phase == null) "${s.found} encontradas · puedes cerrar, el análisis sigue" else "Las que Deezer no tenía, de una en una (límite de 1 por segundo). Puedes cerrar: el análisis sigue.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.weight(1f))
                         OutlinedButton(onClick = { LibraryNormalizer.reset() }, modifier = Modifier.fillMaxWidth()) { Text("Cancelar") }
                     }
@@ -165,6 +165,19 @@ fun LibraryNormalizerDialog(viewModel: MediaBrowserViewModel, title: String = "N
                                     ) { LibraryNormalizer.setIgnored(context, song, !ignored) }
                                 }
                             }
+                            return@Column
+                        }
+                        if (visible.isEmpty()) {
+                            Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Rounded.Check, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.height(10.dp))
+                                Text("No hay cambios por hacer", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "Tu biblioteca ya está normalizada." + if (missing > 0) " Deezer no tiene $missing canciones (pestaña «Sin hallar»)." else "",
+                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
+                            Button(onClick = { LibraryNormalizer.reset(); onDismiss() }, modifier = Modifier.fillMaxWidth()) { Text("Aceptar") }
                             return@Column
                         }
                         @OptIn(ExperimentalLayoutApi::class)

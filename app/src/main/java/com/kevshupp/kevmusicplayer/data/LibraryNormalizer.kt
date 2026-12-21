@@ -10,6 +10,7 @@ import com.kevshupp.kevmusicplayer.data.telegram.SongRepair
 import com.kevshupp.kevmusicplayer.playback.getPhysicalPath
 import com.kevshupp.kevmusicplayer.playback.safeReadAudioFile
 import com.kevshupp.kevmusicplayer.playback.writeMetadataWithTempFile
+import com.kevshupp.kevmusicplayer.playback.setSingle
 import com.kevshupp.kevmusicplayer.playback.writeMp3TagsWithMp3Agic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -56,7 +57,7 @@ object LibraryNormalizer {
 
     sealed interface State {
         data object Idle : State
-        data class Scanning(val done: Int, val total: Int, val found: Int) : State
+        data class Scanning(val done: Int, val total: Int, val found: Int, /** Fase tras Deezer, p. ej. «MusicBrainz»; null = buscando en Deezer. */ val phase: String? = null) : State
         data class Review(val proposals: List<Proposal>, val notFound: Int, val unchanged: Int, val total: Int, val skipped: Int = 0,
             /** Sin coincidencia segura, para poder ver cuáles son. */
             val notFoundSongs: List<AudioFile> = emptyList(),
@@ -186,7 +187,10 @@ object LibraryNormalizer {
                 }
             }.awaitAll()
             val deezerFound = results.filterNotNull().map { it.song.id }.toHashSet()
-            val backup = musicBrainzBackup(targets.mapNotNull { real[it.id] }.filter { it.id !in deezerFound && it.id !in errorIds }.take(MB_BACKUP_MAX)) { _, _ -> }
+            // MusicBrainz admite una consulta por segundo: hasta 100 canciones son casi 2 minutos, que antes se veían como «pegado»
+            val backup = musicBrainzBackup(targets.mapNotNull { real[it.id] }.filter { it.id !in deezerFound && it.id !in errorIds }.take(MB_BACKUP_MAX)) { d, t ->
+                _state.value = State.Scanning(d, t, found, "MusicBrainz")
+            }
             notFound -= backup.size
             val matched = unifyAlbumNames(all, results.filterNotNull() + backup)
             val withChanges = matched.filter { it.changes.isNotEmpty() }
@@ -334,7 +338,17 @@ object LibraryNormalizer {
         val changes = LinkedHashMap<Field, String>()
         fun offer(field: Field, value: String?) {
             val v = value?.trim().orEmpty()
-            if (v.isNotEmpty() && v != Proposal(song, emptyMap()).oldValue(field).trim()) changes[field] = v
+            val old = Proposal(song, emptyMap()).oldValue(field).trim()
+            // Deezer publica algunos discos con dos nombres que solo difieren en la puntuación («Mon Laferte (Vol. 1)» y
+            // «Mon Laferte, Vol.1») y devuelve uno u otro según la búsqueda: sin esto Normalizar los alternaba sin fin
+            if (field == Field.Album && old.isNotEmpty() && alnum(v) == alnum(old)) return
+            // Lo mismo con los apóstrofes (' y ’) y las tildes sueltas («n» + ˜ frente a «ñ»): se ven igual y Deezer
+            // los escribe de una forma u otra. Solo se propone si la etiqueta local no está en forma NFC (ahí sí se arregla)
+            if (field in TEXT_FIELDS && v.isNotEmpty() && old.isNotEmpty() && canonical(v) == canonical(old)) {
+                if (!java.text.Normalizer.isNormalized(old, java.text.Normalizer.Form.NFC)) changes[field] = java.text.Normalizer.normalize(v, java.text.Normalizer.Form.NFC)
+                return
+            }
+            if (v.isNotEmpty() && v != old) changes[field] = v
         }
 
         // Título: el oficial de Deezer. Si una de sus variantes es la misma escrita distinto (tildes, mayúsculas),
@@ -419,6 +433,7 @@ object LibraryNormalizer {
             val dao = AppDatabase.getDatabase(app).audioDao()
             val failed = ArrayList<Pair<AudioFile, String>>()
             val batch = ArrayList<AudioFile>()
+            val moves = ArrayList<com.kevshupp.kevmusicplayer.data.cloud.RealtimeSongSync.KeyMove>()
             var updated = 0
             list.forEachIndexed { i, p ->
                 val s = p.song
@@ -435,6 +450,9 @@ object LibraryNormalizer {
                     val modified = path?.let { File(it).lastModified() } ?: s.dateModified
                     dao.updateTagMetadata(s.id, title, artist, album, genre, year, track, modified)
                     batch += s.copy(title = title, artist = artist, album = album, genre = genre, year = year, track = track, dateModified = modified)
+                    val oldKey = com.kevshupp.kevmusicplayer.data.cloud.RealtimePlaylistSync.songKey(s)
+                    val newKey = com.kevshupp.kevmusicplayer.data.cloud.RealtimePlaylistSync.songKey(s.copy(title = title, artist = artist))
+                    if (oldKey.isNotBlank() && newKey.isNotBlank() && oldKey != newKey) moves += com.kevshupp.kevmusicplayer.data.cloud.RealtimeSongSync.KeyMove(oldKey, newKey, artist, title)
                     if (batch.size >= MEMORY_BATCH) { flush(app, batch, onApplied) }
                     updated++
                 } else {
@@ -444,10 +462,22 @@ object LibraryNormalizer {
                 _state.value = State.Applying(i + 1, list.size)
             }
             if (batch.isNotEmpty()) flush(app, batch, onApplied)
+            // El documento de la nube de cada canción renombrada pasa a su clave nueva (si no, quedaba huérfano con el nombre viejo)
+            if (moves.isNotEmpty()) runCatching { com.kevshupp.kevmusicplayer.data.cloud.RealtimeSongSync.migrateKeys(app, moves) }
             onFinished()
             _state.value = State.Done(updated, failed)
         }
     }
+
+    private val TEXT_FIELDS = setOf(Field.Title, Field.Artist, Field.Album)
+
+    /** NFC, comillas y apóstrofes unificados y espacios simples: dos textos que se ven iguales dan lo mismo. */
+    private fun canonical(text: String) = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFC)
+        .replace(Regex("[\u2018\u2019\u02BC\u00B4`]"), "'").replace(Regex("[\u201C\u201D]"), "\"")
+        .replace(Regex("\\s+"), " ").trim()
+
+    /** Solo letras y dígitos (con su mayúscula): dos textos iguales salvo puntuación y espacios dan lo mismo. */
+    private fun alnum(text: String) = text.filter { it.isLetterOrDigit() }
 
     private const val MEMORY_BATCH = 50
 
@@ -544,9 +574,9 @@ object LibraryNormalizer {
         } else {
             writeMetadataWithTempFile(context, s.id, s.uriString) { audioFile ->
                 val tag = audioFile.getTagOrCreateAndSetDefault()
-                tag.setField(FieldKey.TITLE, title)
-                tag.setField(FieldKey.ARTIST, artist)
-                tag.setField(FieldKey.ALBUM, album)
+                tag.setSingle(FieldKey.TITLE, title)
+                tag.setSingle(FieldKey.ARTIST, artist)
+                tag.setSingle(FieldKey.ALBUM, album)
                 if (!isUnknown(genre)) tag.setField(FieldKey.GENRE, genre)
                 if (year.isNotBlank()) runCatching { tag.setField(FieldKey.YEAR, year) }
                 if (track > 0) runCatching { tag.setField(FieldKey.TRACK, track.toString()) }

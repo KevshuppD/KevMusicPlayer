@@ -81,6 +81,7 @@ fun LibrarySettingsSection(
     onCheckIntegrity: () -> Unit,
     onFindShortSongs: () -> Unit,
     onFindMissingCovers: () -> Unit = {},
+    onRecoverSongs: () -> Unit = {},
     onNormalizeLibrary: () -> Unit = {}
 ) {
     var activeOrganizerAction by remember { mutableStateOf("") }
@@ -848,6 +849,12 @@ fun LibrarySettingsSection(
                 ToolRow(Icons.Rounded.Timer, getLocalized("Canciones cortas", "Short songs"),
                     getLocalized("Audios de WhatsApp, tonos e incompletas", "WhatsApp audio, ringtones and incomplete files"),
                     enabled = !isScanning && !isRenaming, onClick = onFindShortSongs)
+        }
+
+        ToolGroup(getLocalized("Teléfono nuevo", "New phone")) {
+                ToolRow(Icons.Rounded.CloudDownload, getLocalized("Recuperar mis canciones", "Recover my songs"),
+                    getLocalized("Vuelve a bajar lo que escuchabas y ya no está aquí", "Re-download what you used to play and is no longer here"),
+                    enabled = !isScanning && !isRenaming, onClick = onRecoverSongs)
         }
 
         ToolGroup(getLocalized("Archivos", "Files")) {

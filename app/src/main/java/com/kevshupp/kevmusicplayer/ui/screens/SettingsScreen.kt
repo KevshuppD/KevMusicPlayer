@@ -138,6 +138,21 @@ fun SettingsScreen(
     var showShortSongsFinder by remember { mutableStateOf(false) }
     var showMissingCoverFinder by remember { mutableStateOf(false) }
     var showLibraryNormalizer by remember { mutableStateOf(false) }
+    var showRecoverSongs by remember { mutableStateOf(false) }
+    // Se abrió desde el aviso de una tarea terminada: el diálogo usa los resultados guardados en vez de volver a analizar
+    var reuseResults by remember { mutableStateOf(false) }
+    val openToolRequest by com.kevshupp.kevmusicplayer.MainActivity.openToolRequest.collectAsState()
+    LaunchedEffect(openToolRequest) {
+        val tool = openToolRequest ?: return@LaunchedEffect
+        reuseResults = true
+        when (tool) {
+            "missing_covers" -> showMissingCoverFinder = true
+            "normalize" -> showLibraryNormalizer = true
+            "integrity" -> showIntegrityChecker = true
+            "recover" -> showRecoverSongs = true
+        }
+        com.kevshupp.kevmusicplayer.MainActivity.openToolRequest.value = null
+    }
     val deviceFolders = remember { viewModel.getAllDeviceFolders(context) }
     var excludedFolders by remember { mutableStateOf(viewModel.getExcludedFolders()) }
 
@@ -1009,9 +1024,10 @@ fun SettingsScreen(
                                     excludedFolders = excludedFolders,
                                     setExcludedFolders = { excludedFolders = it },
                                     onFindDuplicates = { showDuplicateFinder = true },
-                                    onCheckIntegrity = { showIntegrityChecker = true },
+                                    onCheckIntegrity = { reuseResults = false; showIntegrityChecker = true },
                                     onFindShortSongs = { showShortSongsFinder = true },
-                                    onFindMissingCovers = { showMissingCoverFinder = true },
+                                    onFindMissingCovers = { reuseResults = false; showMissingCoverFinder = true },
+                                    onRecoverSongs = { showRecoverSongs = true },
                                     onNormalizeLibrary = { showLibraryNormalizer = true }
                                 )
                             }
@@ -1053,6 +1069,7 @@ fun SettingsScreen(
     if (showIntegrityChecker) {
         SongIntegrityDialog(
             viewModel = viewModel,
+            reuseResult = reuseResults,
             onDismiss = { showIntegrityChecker = false }
         )
     }
@@ -1070,9 +1087,13 @@ fun SettingsScreen(
             onDismiss = { showLibraryNormalizer = false }
         )
     }
+    if (showRecoverSongs) {
+        com.kevshupp.kevmusicplayer.ui.screens.settings.RecoverSongsDialog(viewModel.localAudioFiles.toList(), getLocalized) { showRecoverSongs = false }
+    }
     if (showMissingCoverFinder) {
         MissingCoverFinderDialog(
             viewModel = viewModel,
+            reuseResult = reuseResults,
             onDismiss = { showMissingCoverFinder = false }
         )
     }

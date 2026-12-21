@@ -38,6 +38,7 @@ import com.kevshupp.kevmusicplayer.data.LyricsRepository
 import com.kevshupp.kevmusicplayer.playback.MediaBrowserViewModel
 import com.kevshupp.kevmusicplayer.playback.getPhysicalPath
 import com.kevshupp.kevmusicplayer.ui.screens.*
+import com.kevshupp.kevmusicplayer.data.BackgroundTasks
 import kotlinx.coroutines.*
 import java.io.File
 import kotlin.coroutines.resume
@@ -48,10 +49,68 @@ data class MissingAlbumItem(
     val songs: List<AudioFile>
 )
 
+/**
+ * Análisis y descarga de portadas faltantes: el estado vive aquí (no en el diálogo) para que la «X» deje el proceso
+ * corriendo en segundo plano. Al terminar, el aviso abre el diálogo con estos resultados ([hasResult]).
+ */
+object MissingCoverScan {
+    var isScanning by mutableStateOf(false)
+    var scanProgress by mutableFloatStateOf(0f)
+    var scanStatusText by mutableStateOf("")
+    var hasResult by mutableStateOf(false)
+    val albums = mutableStateListOf<MissingAlbumItem>()
+    val songs = mutableStateListOf<AudioFile>()
+    var isAutoDownloading by mutableStateOf(false)
+    var autoDownloadProgress by mutableFloatStateOf(0f)
+    var autoDownloadStatusText by mutableStateOf("")
+    var autoDownloadSuccessCount by mutableIntStateOf(0)
+    var batchJob: Job? = null
+    private var scanJob: Job? = null
+
+    fun start(context: Context, all: List<AudioFile>) {
+        if (isScanning) return
+        val app = context.applicationContext
+        isScanning = true; scanProgress = 0f; hasResult = false
+        albums.clear(); songs.clear()
+        val t = BackgroundTasks::t
+        scanJob = BackgroundTasks.scope.launch(Dispatchers.IO) {
+            try {
+                val total = all.size
+                val noCover = mutableListOf<AudioFile>()
+                val albumHasCover = mutableMapOf<String, Boolean>()
+                for (i in all.indices) {
+                    ensureActive()
+                    val song = all[i]
+                    scanProgress = (i + 1).toFloat() / total
+                    scanStatusText = "${i + 1} / $total"
+                    BackgroundTasks.progress("covers_scan", t("Buscando portadas faltantes", "Looking for missing covers"), i + 1, total, song.title, stop = { scanJob?.cancel() })
+                    val hasArt = checkSongHasCover(app, song.uriString)
+                    if (!hasArt) noCover.add(song)
+                    val key = song.album.trim()
+                    if (key.isNotBlank()) albumHasCover[key] = (albumHasCover[key] ?: false) || hasArt
+                }
+                val byAlbum = all.groupBy { it.album.trim() }
+                val missing = albumHasCover.filter { !it.value }.keys.map { album ->
+                    val list = byAlbum[album] ?: emptyList()
+                    MissingAlbumItem(album, list.firstOrNull()?.artist ?: "Unknown Artist", list)
+                }.sortedBy { it.albumName.lowercase() }
+                withContext(Dispatchers.Main) { songs.addAll(noCover); albums.addAll(missing); hasResult = true }
+                BackgroundTasks.finish("covers_scan",
+                    t("${missing.size} álbumes y ${noCover.size} canciones sin portada. Toca para revisarlas.", "${missing.size} albums and ${noCover.size} songs without a cover. Tap to review."),
+                    t("Portadas faltantes: análisis listo", "Missing covers: scan done"), openTool = "missing_covers")
+            } finally {
+                isScanning = false
+                BackgroundTasks.finish("covers_scan")
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MissingCoverFinderDialog(
     viewModel: MediaBrowserViewModel,
+    reuseResult: Boolean = false,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -60,21 +119,21 @@ fun MissingCoverFinderDialog(
     val isEs = systemLang == "es"
     val getLocalized = { es: String, en: String -> if (isEs) es else en }
 
-    var isScanning by remember { mutableStateOf(true) }
-    var scanProgress by remember { mutableFloatStateOf(0f) }
-    var scanStatusText by remember { mutableStateOf("") }
+    var isScanning by MissingCoverScan::isScanning
+    val scanProgress = MissingCoverScan.scanProgress
+    val scanStatusText = MissingCoverScan.scanStatusText
 
-    val missingAlbums = remember { mutableStateListOf<MissingAlbumItem>() }
-    val missingSongs = remember { mutableStateListOf<AudioFile>() }
+    val missingAlbums = MissingCoverScan.albums
+    val missingSongs = MissingCoverScan.songs
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0: Albums, 1: Songs
     var searchQuery by remember { mutableStateOf("") }
 
     // Batch Auto-Download state
-    var isAutoDownloading by remember { mutableStateOf(false) }
-    var autoDownloadProgress by remember { mutableFloatStateOf(0f) }
-    var autoDownloadStatusText by remember { mutableStateOf("") }
-    var autoDownloadSuccessCount by remember { mutableIntStateOf(0) }
+    var isAutoDownloading by MissingCoverScan::isAutoDownloading
+    var autoDownloadProgress by MissingCoverScan::autoDownloadProgress
+    var autoDownloadStatusText by MissingCoverScan::autoDownloadStatusText
+    var autoDownloadSuccessCount by MissingCoverScan::autoDownloadSuccessCount
 
     // Online search modal state
     var activeSearchTargetAlbum by remember { mutableStateOf<MissingAlbumItem?>(null) }
@@ -161,75 +220,23 @@ fun MissingCoverFinderDialog(
         }
     }
 
-    // Function to run discovery scan
-    val runScan: () -> Unit = {
-        scope.launch {
-            isScanning = true
-            scanProgress = 0f
-            missingAlbums.clear()
-            missingSongs.clear()
-
-            withContext(Dispatchers.IO) {
-                val allSongs = viewModel.localAudioFiles.toList()
-                val total = allSongs.size
-                if (total == 0) {
-                    isScanning = false
-                    return@withContext
-                }
-
-                val noCoverSongsList = mutableListOf<AudioFile>()
-                val albumCoverMap = mutableMapOf<String, Boolean>() // albumName -> hasCover
-
-                for (i in allSongs.indices) {
-                    val song = allSongs[i]
-                    scanProgress = (i + 1).toFloat() / total
-                    scanStatusText = "${i + 1} / $total"
-
-                    // Check if song has album art
-                    val hasArt = checkSongHasCover(context, song.uriString)
-                    if (!hasArt) {
-                        noCoverSongsList.add(song)
-                    }
-
-                    val albumKey = song.album.trim()
-                    if (albumKey.isNotBlank()) {
-                        val currentAlbumStatus = albumCoverMap[albumKey] ?: false
-                        albumCoverMap[albumKey] = currentAlbumStatus || hasArt
-                    }
-                }
-
-                // Identify albums without any cover
-                val missingAlbumsList = mutableListOf<MissingAlbumItem>()
-                val songsByAlbum = allSongs.groupBy { it.album.trim() }
-                for ((album, hasCover) in albumCoverMap) {
-                    if (!hasCover && album.isNotBlank()) {
-                        val albumSongs = songsByAlbum[album] ?: emptyList()
-                        val artist = albumSongs.firstOrNull()?.artist ?: "Unknown Artist"
-                        missingAlbumsList.add(MissingAlbumItem(album, artist, albumSongs))
-                    }
-                }
-
-                withContext(Dispatchers.Main) {
-                    missingSongs.addAll(noCoverSongsList)
-                    missingAlbums.addAll(missingAlbumsList.sortedBy { it.albumName.lowercase() })
-                    isScanning = false
-                }
-            }
-        }
-    }
+    val runScan: () -> Unit = { MissingCoverScan.start(context, viewModel.localAudioFiles.toList()) }
 
     LaunchedEffect(Unit) {
-        runScan()
+        // Desde el aviso de «análisis listo» se muestran los resultados guardados; si no, se analiza de nuevo
+        if (!MissingCoverScan.isScanning && !(reuseResult && MissingCoverScan.hasResult)) runScan()
     }
 
     // Batch Auto-Download function (tab-aware: downloads albums on Tab 0, individual songs on Tab 1)
     val startBatchAutoDownload = {
-        scope.launch {
+        // En el scope de la aplicación: cerrar el diálogo no la detiene y la notificación muestra el avance
+        MissingCoverScan.batchJob = com.kevshupp.kevmusicplayer.data.BackgroundTasks.scope.launch {
             isAutoDownloading = true
             autoDownloadProgress = 0f
             autoDownloadSuccessCount = 0
 
             withContext(Dispatchers.IO) {
+              try {
                 if (selectedTab == 0) {
                     // Download for ALBUMS
                     val albumsToProcess = missingAlbums.toList()
@@ -239,6 +246,7 @@ fun MissingCoverFinderDialog(
                     for (item in albumsToProcess) {
                         processed++
                         autoDownloadProgress = processed.toFloat() / total.coerceAtLeast(1)
+                        com.kevshupp.kevmusicplayer.data.BackgroundTasks.progress("covers_dl", com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("Descargando portadas de álbumes", "Downloading album covers"), processed, total, item.albumName, stop = { MissingCoverScan.batchJob?.cancel() })
                         autoDownloadStatusText = getLocalized(
                             "Buscando ($processed/$total): ${item.albumName}",
                             "Searching ($processed/$total): ${item.albumName}"
@@ -295,6 +303,7 @@ fun MissingCoverFinderDialog(
                     for (song in songsToProcess) {
                         processed++
                         autoDownloadProgress = processed.toFloat() / total.coerceAtLeast(1)
+                        com.kevshupp.kevmusicplayer.data.BackgroundTasks.progress("covers_dl", com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("Descargando portadas de canciones", "Downloading song covers"), processed, total, song.title, stop = { MissingCoverScan.batchJob?.cancel() })
                         autoDownloadStatusText = getLocalized(
                             "Buscando ($processed/$total): ${song.title}",
                             "Searching ($processed/$total): ${song.title}"
@@ -361,19 +370,22 @@ fun MissingCoverFinderDialog(
                 }
 
                 withContext(Dispatchers.Main) {
-                    isAutoDownloading = false
                     autoDownloadStatusText = getLocalized(
                         "Completado: $autoDownloadSuccessCount portadas actualizadas",
                         "Completed: $autoDownloadSuccessCount covers updated"
                     )
                 }
+              } finally {
+                isAutoDownloading = false
+                com.kevshupp.kevmusicplayer.data.BackgroundTasks.finish("covers_dl", com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("$autoDownloadSuccessCount portadas actualizadas", "$autoDownloadSuccessCount covers updated"), com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("Portadas faltantes", "Missing covers"), openTool = "missing_covers")
+              }
             }
         }
     }
 
     Dialog(
         onDismissRequest = {
-            if (!isScanning && !isAutoDownloading) onDismiss()
+            onDismiss()
         },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
@@ -437,8 +449,7 @@ fun MissingCoverFinderDialog(
                     }
 
                     IconButton(
-                        onClick = { if (!isScanning && !isAutoDownloading) onDismiss() },
-                        enabled = !isScanning && !isAutoDownloading
+                        onClick = onDismiss
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,

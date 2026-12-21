@@ -40,6 +40,7 @@ import java.io.OutputStream
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.kevshupp.kevmusicplayer.ui.screens.stripAccents
 
 private class ScanOutcome(
@@ -222,7 +223,7 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
     val storageToolsManager = com.kevshupp.kevmusicplayer.playback.managers.StorageToolsManager(
         application = application,
         localAudioFiles = localAudioFiles,
-        coroutineScope = viewModelScope,
+        coroutineScope = com.kevshupp.kevmusicplayer.data.BackgroundTasks.scope,
         onTriggerScan = { isManual -> scanFiles(isManual = isManual) }
     )
 
@@ -1050,7 +1051,11 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun forceDeepStorageScan(context: android.content.Context, onComplete: (Int) -> Unit) =
-        storageToolsManager.forceDeepStorageScan(context, { isScanning.value = it }, onComplete)
+        storageToolsManager.forceDeepStorageScan(context, { running ->
+        isScanning.value = running
+        if (running) com.kevshupp.kevmusicplayer.data.BackgroundTasks.progress("deepscan", com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("Analizando el almacenamiento", "Scanning storage"), 0, 0)
+        else com.kevshupp.kevmusicplayer.data.BackgroundTasks.finish("deepscan")
+    }, onComplete)
 
     fun playFile(file: AudioFile, customQueue: List<AudioFile>? = null) {
         val b = browser.value ?: return
@@ -1656,7 +1661,13 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
         context: Context,
         onProgress: (current: Int, total: Int, currentName: String) -> Unit,
         onComplete: (successCount: Int, failures: List<com.kevshupp.kevmusicplayer.playback.managers.FileOpFailure>) -> Unit
-    ) = storageToolsManager.organizeMusicByArtistFolder(context, onProgress, onComplete)
+    ) = storageToolsManager.organizeMusicByArtistFolder(context, { c, t, n ->
+        com.kevshupp.kevmusicplayer.data.BackgroundTasks.progress("organize", com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("Organizando música por artista", "Organizing music by artist"), c, t, n)
+        onProgress(c, t, n)
+    }, { ok, failures ->
+        com.kevshupp.kevmusicplayer.data.BackgroundTasks.finish("organize", com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("$ok listas · ${failures.size} fallaron", "$ok done · ${failures.size} failed"), com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("Organizando música por artista", "Organizing music by artist"))
+        onComplete(ok, failures)
+    })
 
     fun migrateMusicFolder(
         context: Context,
@@ -1664,25 +1675,49 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
         toPath: String,
         onProgress: (current: Int, total: Int, currentName: String) -> Unit,
         onComplete: (successCount: Int, failures: List<com.kevshupp.kevmusicplayer.playback.managers.FileOpFailure>) -> Unit
-    ) = storageToolsManager.migrateFolder(context, fromPath, toPath, onProgress, onComplete)
+    ) = storageToolsManager.migrateFolder(context, fromPath, toPath, { c, t, n ->
+        com.kevshupp.kevmusicplayer.data.BackgroundTasks.progress("migrate", com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("Moviendo música", "Moving music"), c, t, n)
+        onProgress(c, t, n)
+    }, { ok, failures ->
+        com.kevshupp.kevmusicplayer.data.BackgroundTasks.finish("migrate", com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("$ok movidas · ${failures.size} fallaron", "$ok moved · ${failures.size} failed"), com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("Moviendo música", "Moving music"))
+        onComplete(ok, failures)
+    })
 
     fun deleteAllFolderCoverImages(
         context: Context,
         onProgress: (current: Int, total: Int) -> Unit,
         onComplete: (deletedCount: Int) -> Unit
-    ) = storageToolsManager.deleteAllFolderCoverImages(context, onProgress, onComplete)
+    ) = storageToolsManager.deleteAllFolderCoverImages(context, { c, t ->
+        com.kevshupp.kevmusicplayer.data.BackgroundTasks.progress("covers_del", com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("Borrando portadas de carpeta", "Deleting folder covers"), c, t)
+        onProgress(c, t)
+    }, { n ->
+        com.kevshupp.kevmusicplayer.data.BackgroundTasks.finish("covers_del", com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("$n eliminados", "$n deleted"), com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("Borrando portadas de carpeta", "Deleting folder covers"))
+        onComplete(n)
+    })
 
     fun deleteAllNoMediaFiles(
         context: Context,
         onProgress: (current: Int, total: Int) -> Unit,
         onComplete: (deletedCount: Int) -> Unit
-    ) = storageToolsManager.deleteAllNoMediaFiles(context, onProgress, onComplete)
+    ) = storageToolsManager.deleteAllNoMediaFiles(context, { c, t ->
+        com.kevshupp.kevmusicplayer.data.BackgroundTasks.progress("nomedia", com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("Borrando archivos .nomedia", "Deleting .nomedia files"), c, t)
+        onProgress(c, t)
+    }, { n ->
+        com.kevshupp.kevmusicplayer.data.BackgroundTasks.finish("nomedia", com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("$n eliminados", "$n deleted"), com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("Borrando archivos .nomedia", "Deleting .nomedia files"))
+        onComplete(n)
+    })
 
     fun deleteAllLyricsFiles(
         context: Context,
         onProgress: (current: Int, total: Int) -> Unit,
         onComplete: (deletedCount: Int) -> Unit
-    ) = storageToolsManager.deleteAllLyricsFiles(context, onProgress, onComplete)
+    ) = storageToolsManager.deleteAllLyricsFiles(context, { c, t ->
+        com.kevshupp.kevmusicplayer.data.BackgroundTasks.progress("lyrics_del", com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("Borrando archivos de letras", "Deleting lyrics files"), c, t)
+        onProgress(c, t)
+    }, { n ->
+        com.kevshupp.kevmusicplayer.data.BackgroundTasks.finish("lyrics_del", com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("$n eliminados", "$n deleted"), com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("Borrando archivos de letras", "Deleting lyrics files"))
+        onComplete(n)
+    })
 
     fun updateEnabledTabs(tabs: List<String>) {
         enabledTabs.value = tabs
@@ -2085,7 +2120,7 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
         localAudioFiles = localAudioFiles,
         playlists = playlists,
         browser = browser,
-        coroutineScope = viewModelScope,
+        coroutineScope = com.kevshupp.kevmusicplayer.data.BackgroundTasks.scope,
         onUpdateSmartPlaylists = { updateSmartPlaylists() },
         onTriggerScan = { isManual -> scanFiles(isManual = isManual) }
     )
@@ -2161,7 +2196,13 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
         context: Context,
         onProgress: (current: Int, total: Int, currentName: String) -> Unit,
         onComplete: (successCount: Int, errorCount: Int) -> Unit
-    ) = tagEditorManager.renameSongFilesToMetadata(context, onProgress, onComplete)
+    ) = tagEditorManager.renameSongFilesToMetadata(context, { c, t, n ->
+        com.kevshupp.kevmusicplayer.data.BackgroundTasks.progress("rename", com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("Renombrando archivos", "Renaming files"), c, t, n)
+        onProgress(c, t, n)
+    }, { ok, errors ->
+        com.kevshupp.kevmusicplayer.data.BackgroundTasks.finish("rename", com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("$ok renombrados · $errors fallaron", "$ok renamed · $errors failed"), com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("Renombrando archivos", "Renaming files"))
+        onComplete(ok, errors)
+    })
 
     fun getExcludedFolders(): List<String> {
         val prefs = getApplication<android.app.Application>().getSharedPreferences("settings_prefs", android.content.Context.MODE_PRIVATE)
@@ -2473,14 +2514,21 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    val integrityManager = com.kevshupp.kevmusicplayer.playback.managers.IntegrityCheckerManager(localAudioFiles, viewModelScope)
+    val integrityManager = com.kevshupp.kevmusicplayer.playback.managers.IntegrityCheckerManager(localAudioFiles, com.kevshupp.kevmusicplayer.data.BackgroundTasks.scope)
     val isVerifyingIntegrity get() = integrityManager.isVerifyingIntegrity
     val verifyIntegrityCurrent get() = integrityManager.verifyIntegrityCurrent
     val verifyIntegrityTotal get() = integrityManager.verifyIntegrityTotal
     val verifyIntegrityCurrentName get() = integrityManager.verifyIntegrityCurrentName
 
+    /** Último resultado de la verificación: el aviso de «terminó» reabre el diálogo con él en vez de volver a verificar. */
+    var lastIntegrityResult by mutableStateOf<List<Pair<AudioFile, String>>?>(null)
+
     fun verifySongsIntegrity(context: Context, onComplete: (List<Pair<AudioFile, String>>) -> Unit) =
-        integrityManager.verifySongsIntegrity(context, onComplete)
+        integrityManager.verifySongsIntegrity(context) { damaged ->
+            lastIntegrityResult = damaged
+            com.kevshupp.kevmusicplayer.data.BackgroundTasks.finish("integrity", com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("${damaged.size} archivos con problemas. Toca para revisarlos.", "${damaged.size} files with problems. Tap to review."), com.kevshupp.kevmusicplayer.data.BackgroundTasks.t("Verificación de integridad lista", "Integrity check done"), openTool = "integrity")
+            onComplete(damaged)
+        }
 
     override fun onCleared() {
         super.onCleared()

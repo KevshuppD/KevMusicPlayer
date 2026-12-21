@@ -104,46 +104,6 @@ fun rememberOnDemandReady(key: Any?): Boolean {
     return enabled && telegramEnabled && auth == TelegramAuthState.Ready && bot.isNotBlank()
 }
 
-/** Sección "En línea · bajo demanda" al final de una lista de resultados. */
-fun LazyListScope.onDemandSection(
-    state: OnDemandSearchState,
-    limit: Int,
-    viewModel: MediaBrowserViewModel?,
-    getLocalized: (String, String) -> String,
-    isCompact: Boolean = false,
-    songStyle: String = "card",
-    tracks: List<DeezerTrack> = state.tracks,
-    showLoading: Boolean = true
-) {
-    if (tracks.isEmpty() && !(showLoading && state.loading)) return
-    if (showLoading && state.loading) {
-        item(key = "ondemand_loading") {
-            Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-            }
-        }
-    }
-    items(tracks.take(limit), key = { "ondemand_${it.id}" }) { track ->
-        val context = LocalContext.current
-        OnDemandSearchResultItem(
-            track = track,
-            status = state.statuses[track.id],
-            getLocalized = getLocalized,
-            isCompact = isCompact,
-            songStyle = songStyle,
-            onPlay = { viewModel?.playOnDemand(track) },
-            onQueue = { next ->
-                viewModel?.queueOnDemand(track, next)
-                android.widget.Toast.makeText(
-                    context,
-                    if (next) getLocalized("Sonará a continuación", "Playing next") else getLocalized("Añadida a la cola", "Added to queue"),
-                    android.widget.Toast.LENGTH_SHORT
-                ).show()
-            }
-        )
-    }
-}
-
 /** Dónde está una canción bajo demanda en el teléfono: biblioteca, caché temporal o descargándose. */
 internal class OnDemandOffline(val inLibrary: Boolean, val cached: Boolean, val libraryDownload: DownloadStatus?)
 
@@ -359,34 +319,4 @@ fun SearchHeader(text: String) {
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 8.dp, top = 16.dp, bottom = 4.dp)
     )
-}
-
-
-private fun normalizeForSearch(text: String) =
-    java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").trim()
-
-/** Qué tan bien responde una canción a la búsqueda: 3 título exacto, 2 empieza igual, 1 contiene todas las palabras, 0 nada. */
-internal fun searchRelevance(title: String, artist: String, query: String): Int {
-    val q = normalizeForSearch(query)
-    if (q.isEmpty()) return 0
-    val t = normalizeForSearch(title)
-    val full = "${normalizeForSearch(artist)} $t"
-    val both = "$t ${normalizeForSearch(artist)}"
-    return when {
-        t == q || full == q || both == q -> 3
-        t.startsWith(q) || full.startsWith(q) -> 2
-        q.split(Regex("\\s+")).all { it in full } -> 1
-        else -> 0
-    }
-}
-
-/**
- * Reparte los resultados en línea: los que responden a la búsqueda mejor que cualquier canción de tu biblioteca
- * van arriba de la lista; el resto, al final.
- */
-internal fun splitOnDemandByRelevance(tracks: List<DeezerTrack>, local: List<AudioFile>, query: String): Pair<List<DeezerTrack>, List<DeezerTrack>> {
-    if (tracks.isEmpty() || query.isBlank()) return emptyList<DeezerTrack>() to tracks
-    val bestLocal = local.maxOfOrNull { searchRelevance(it.title, it.artist, query) } ?: 0
-    val (top, rest) = tracks.partition { searchRelevance(it.title, it.artist, query) > bestLocal }
-    return top.sortedByDescending { searchRelevance(it.title, it.artist, query) } to rest
 }

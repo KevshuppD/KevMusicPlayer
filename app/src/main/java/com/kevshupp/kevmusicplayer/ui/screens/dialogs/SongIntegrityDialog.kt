@@ -11,6 +11,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
@@ -37,6 +38,7 @@ sealed class IntegrityScanState {
 @Composable
 fun SongIntegrityDialog(
     viewModel: MediaBrowserViewModel,
+    reuseResult: Boolean = false,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -50,8 +52,18 @@ fun SongIntegrityDialog(
     val selectedIds = remember { mutableStateMapOf<Long, Boolean>() }
 
     LaunchedEffect(Unit) {
-        viewModel.verifySongsIntegrity(context) { damagedSongs ->
-            scanState = IntegrityScanState.Success(damagedSongs)
+        val saved = viewModel.lastIntegrityResult
+        when {
+            // Ya hay una verificación en curso (se cerró el diálogo y se volvió a abrir): se espera a que termine
+            viewModel.isVerifyingIntegrity.value -> {
+                snapshotFlow { viewModel.isVerifyingIntegrity.value }.first { !it }
+                viewModel.lastIntegrityResult?.let { scanState = IntegrityScanState.Success(it) }
+            }
+            // Desde el aviso de «terminó»: los resultados guardados
+            reuseResult && saved != null -> scanState = IntegrityScanState.Success(saved)
+            else -> viewModel.verifySongsIntegrity(context) { damagedSongs ->
+                scanState = IntegrityScanState.Success(damagedSongs)
+            }
         }
     }
 

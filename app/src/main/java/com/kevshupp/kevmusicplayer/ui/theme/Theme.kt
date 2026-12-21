@@ -176,6 +176,7 @@ fun KevMusicPlayerTheme(
     var currentTransparencyEnabled by remember { mutableStateOf(initialLegacyTrans) }
     var currentCardTransparencyEnabled by remember { mutableStateOf(prefs.getBoolean("enable_card_transparency", initialLegacyTrans)) }
     var currentNavBarTransparencyEnabled by remember { mutableStateOf(prefs.getBoolean("enable_navbar_transparency", initialLegacyTrans)) }
+    var currentPixelFont by remember { mutableStateOf(prefs.getString("pixel_font", "pixelify") ?: "pixelify") }
     var currentPixelIcons by remember { mutableStateOf(prefs.getBoolean("pixel_icons", true)) }
     var currentPixelArtCovers by remember { mutableStateOf(prefs.getBoolean("pixel_album_art", false)) }
     var currentPixelArtLevel by remember { mutableStateOf(prefs.getInt("pixel_album_art_level", 1)) }
@@ -198,6 +199,8 @@ fun KevMusicPlayerTheme(
                 currentCardTransparencyEnabled = p.getBoolean("enable_card_transparency", true)
             } else if (key == "enable_navbar_transparency") {
                 currentNavBarTransparencyEnabled = p.getBoolean("enable_navbar_transparency", true)
+            } else if (key == "pixel_font") {
+                currentPixelFont = p.getString("pixel_font", "pixelify") ?: "pixelify"
             } else if (key == "pixel_icons") {
                 currentPixelIcons = p.getBoolean("pixel_icons", true)
             } else if (key == "pixel_album_art") {
@@ -232,9 +235,11 @@ fun KevMusicPlayerTheme(
             }
         }
     }
-    // Pixelify Sans es más ancha que la fuente del sistema: se reduce el texto (sp) un 10 % para que quepa igual
+    // Las letras pixel son más anchas que la del sistema: cada una trae su escala del texto (sp) para que quepa igual
+    val pixelFontChoice = pixelFont(currentPixelFont)
+    val pixelTypo = remember(currentPixelFont) { if (pixelFontChoice.key == "pixelify") PixelTypography else pixelTypography(pixelFontChoice) }
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val themedDensity = if (isPixelTheme(currentTheme)) androidx.compose.ui.unit.Density(density.density, density.fontScale * 0.9f) else density
+    val themedDensity = if (isPixelTheme(currentTheme)) androidx.compose.ui.unit.Density(density.density, density.fontScale * pixelFontChoice.scale) else density
     CompositionLocalProvider(
         androidx.compose.ui.platform.LocalDensity provides themedDensity,
         LocalPixelPalette provides (if (isPixelTheme(currentTheme)) pixelPalette(currentTheme) else null),
@@ -248,7 +253,7 @@ fun KevMusicPlayerTheme(
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = if (isPixelTheme(currentTheme)) PixelTypography else Typography,
+            typography = if (isPixelTheme(currentTheme)) pixelTypo else Typography,
             content = content
         )
     }

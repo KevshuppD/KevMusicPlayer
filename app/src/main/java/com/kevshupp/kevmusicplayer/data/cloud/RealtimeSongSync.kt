@@ -112,10 +112,68 @@ object RealtimeSongSync {
             mapOf(
                 "key" to key, "artist" to song.artist, "title" to song.title,
                 "playCount" to FieldValue.increment(1), "lastPlayed" to timestamp,
+                // Id negativo = canción temporal (bajo demanda, sin archivo): «Recuperar mis canciones» no la pide.
+                // Si después suena la de la biblioteca, la marca se quita
+                "temporary" to (if (song.id < 0) true else FieldValue.delete()),
                 "updatedAt" to FieldValue.serverTimestamp()
             ),
             SetOptions.merge()
         ).addOnFailureListener { e -> TelemetryLogger.logError(context, "RealtimeSync", "Reproducción no sincronizada: ${e.message}", e) }
+    }
+
+ /** Una canción renombrada: su documento pasa de la clave vieja a la nueva. */
+    class KeyMove(val oldKey: String, val newKey: String, val artist: String, val title: String)
+
+    /**
+     * Tras Normalizar: pasa el documento de cada canción renombrada a su clave nueva (reproducciones: el máximo; fecha: la
+     * más reciente; letra: la que haya) y borra el viejo. Sin esto los documentos viejos se acumulaban y «Recuperar mis
+     * canciones» los daba por canciones que faltaban.
+     */
+    fun migrateKeys(context: Context, moves: List<KeyMove>) {
+        val id = activeUid(context) ?: return
+        scope.launch {
+            try {
+                moves.chunked(100).forEach { chunk ->
+                    val batch = firestore().batch()
+                    var writes = 0
+                    for (m in chunk) {
+                        val oldRef = collection(id).document(RealtimePlaylistSync.docId(m.oldKey))
+                        val newRef = collection(id).document(RealtimePlaylistSync.docId(m.newKey))
+                        val old = oldRef.get().await()
+                        if (!old.exists()) continue
+                        val cur = newRef.get().await()
+                        val data = HashMap<String, Any?>()
+                        data["key"] = m.newKey; data["artist"] = m.artist; data["title"] = m.title
+                        val plays = maxOf(old.getLong("playCount") ?: 0L, cur.getLong("playCount") ?: 0L)
+                        if (plays > 0) data["playCount"] = plays
+                        val last = maxOf(old.getLong("lastPlayed") ?: 0L, cur.getLong("lastPlayed") ?: 0L)
+                        if (last > 0) data["lastPlayed"] = last
+                        if (cur.getString("lyrics").isNullOrBlank() && !old.getString("lyrics").isNullOrBlank()) {
+                            data["lyrics"] = old.getString("lyrics")
+                            old.getString("translatedLyrics")?.let { data["translatedLyrics"] = it }
+                        }
+                        data["updatedAt"] = FieldValue.serverTimestamp()
+                        batch.set(newRef, data, SetOptions.merge())
+                        batch.delete(oldRef)
+                        writes++
+                    }
+                    if (writes > 0) batch.commit().await()
+                }
+                TelemetryLogger.logInfo(context, "RealtimeSync", "Claves de canciones renombradas en la nube: ${moves.size}")
+            } catch (e: Exception) {
+                TelemetryLogger.logError(context, "RealtimeSync", "No se pudieron renombrar documentos de la nube: ${e.message}", e)
+            }
+        }
+    }
+
+    /** «Recuperar mis canciones» no vuelve a pedir estas (las que ya no quieres o no son tuyas). */
+    suspend fun ignoreForRecovery(keys: List<String>) {
+        val id = FirebaseAuth.getInstance().currentUser?.uid ?: return
+        keys.chunked(400).forEach { chunk ->
+            val batch = firestore().batch()
+            chunk.forEach { batch.set(collection(id).document(RealtimePlaylistSync.docId(it)), mapOf("key" to it, "recoveryIgnored" to true), SetOptions.merge()) }
+            batch.commit().await()
+        }
     }
 
     fun recordLyrics(context: Context, song: AudioFile, lyrics: String?, translated: String?) {

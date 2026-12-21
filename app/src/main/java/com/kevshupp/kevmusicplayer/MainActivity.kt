@@ -163,11 +163,18 @@ class MainActivity : ComponentActivity() {
     /** El widget de videos abre la app directamente en "Mis videos". */
     private fun handleLaunchIntent(intent: Intent?) {
         if (intent?.action == ACTION_OPEN_CLIPS) openClipHistoryRequest.value = true
+        if (intent?.action == ACTION_OPEN_TOOL) openToolRequest.value = intent.getStringExtra("tool")
     }
 
     companion object {
         const val ACTION_OPEN_CLIPS = "com.kevshupp.kevmusicplayer.OPEN_CLIPS"
         val openClipHistoryRequest = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+        /** Una tarea en segundo plano terminó y su aviso abre su diálogo en Ajustes: «missing_covers», «normalize», «integrity» o «recover». */
+        const val ACTION_OPEN_TOOL = "com.kevshupp.kevmusicplayer.OPEN_TOOL"
+        val openToolRequest = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+        fun openToolIntent(context: android.content.Context, tool: String) =
+            Intent(context, MainActivity::class.java).setAction(ACTION_OPEN_TOOL).putExtra("tool", tool).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
     }
 
     private fun applyRefreshRate(rate: String) {
@@ -542,6 +549,10 @@ fun AppNavigation() {
         )
 
         // "Mis videos" pedido desde el widget
+        val openTool by MainActivity.openToolRequest.collectAsState()
+        LaunchedEffect(openTool) {
+            if (openTool != null && backStack.lastOrNull() != Screen.Settings) backStack.add(Screen.Settings)
+        }
         val openClips by MainActivity.openClipHistoryRequest.collectAsState()
         com.kevshupp.kevmusicplayer.ui.screens.dialogs.ClipHistoryHost(
             viewModel = viewModel,

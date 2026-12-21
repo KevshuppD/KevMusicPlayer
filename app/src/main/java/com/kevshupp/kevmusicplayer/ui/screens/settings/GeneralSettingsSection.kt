@@ -149,6 +149,7 @@ fun GeneralSettingsSection(
     }
     // Icono de la app y pixel art en una sola tarjeta (antes, una tarjeta por ajuste y mucho scroll)
     val pixelTheme = isPixelTheme(selectedTheme)
+    var pixelFontKey by remember { mutableStateOf(settingsPrefs.getString("pixel_font", "pixelify") ?: "pixelify") }
     var pixelIcons by remember { mutableStateOf(settingsPrefs.getBoolean("pixel_icons", true)) }
     var pixelCovers by remember { mutableStateOf(settingsPrefs.getBoolean("pixel_album_art", false)) }
     var pixelLevel by remember { mutableStateOf(settingsPrefs.getInt("pixel_album_art_level", 1)) }
@@ -170,6 +171,24 @@ fun GeneralSettingsSection(
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
             if (pixelTheme) {
+                Text(
+                    getLocalized("Tipo de letra", "Font"),
+                    fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    com.kevshupp.kevmusicplayer.ui.theme.PixelFonts.forEach { f ->
+                        FilterChip(
+                            selected = pixelFontKey == f.key,
+                            onClick = { pixelFontKey = f.key; settingsPrefs.edit().putString("pixel_font", f.key).apply() },
+                            label = { Text(f.name, fontFamily = f.family, fontSize = 12.sp) }
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                 CompactSwitchRow(
                     com.kevshupp.kevmusicplayer.ui.theme.PixelIcons.Heart,
                     getLocalized("Iconos pixel art", "Pixel art icons"),

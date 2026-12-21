@@ -23,6 +23,7 @@ import com.kevshupp.kevmusicplayer.playback.invalidateMediaStoreAlbumArt
 import com.kevshupp.kevmusicplayer.playback.safeReadAudioFile
 import com.kevshupp.kevmusicplayer.playback.saveFolderCoverArt
 import com.kevshupp.kevmusicplayer.playback.writeMetadataWithTempFile
+import com.kevshupp.kevmusicplayer.playback.setSingle
 import com.kevshupp.kevmusicplayer.playback.writeMp3TagsWithMp3Agic
 import com.kevshupp.kevmusicplayer.ui.screens.albumArtCache
 import com.kevshupp.kevmusicplayer.ui.screens.albumArtVersion
@@ -84,9 +85,9 @@ class TagEditorManager(
                 } else {
                     writeMetadataWithTempFile(context, songId, targetUri) { audioFile ->
                         val tag = audioFile.getTagOrCreateAndSetDefault()
-                        tag.setField(FieldKey.TITLE, title)
-                        tag.setField(FieldKey.ARTIST, artist)
-                        tag.setField(FieldKey.ALBUM, album)
+                        tag.setSingle(FieldKey.TITLE, title)
+                        tag.setSingle(FieldKey.ARTIST, artist)
+                        tag.setSingle(FieldKey.ALBUM, album)
                         tag.setField(FieldKey.GENRE, genre)
                         if (coverBytes != null) {
                             try {
@@ -451,9 +452,9 @@ class TagEditorManager(
                     if (!writtenPhysically) {
                         writeMetadataWithTempFile(context, song.id, song.uriString) { audioFile ->
                             val tag = audioFile.getTagOrCreateAndSetDefault()
-                            tag.setField(FieldKey.ALBUM, newAlbumName)
+                            tag.setSingle(FieldKey.ALBUM, newAlbumName)
                             if (newArtist.isNotBlank()) {
-                                tag.setField(FieldKey.ARTIST, newArtist)
+                                tag.setSingle(FieldKey.ARTIST, newArtist)
                             }
                             if (coverBytes != null) {
                                 try {

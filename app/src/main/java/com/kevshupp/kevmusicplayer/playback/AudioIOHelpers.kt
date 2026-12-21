@@ -1008,3 +1008,13 @@ private fun sha256(file: File): ByteArray {
     }
     return digest.digest()
 }
+
+/**
+ * Escribe un campo dejando un solo valor. En FLAC/Ogg un archivo puede traer varios `ARTIST` (uno por artista, como los
+ * deja el bot de Telegram) y `setField` solo cambia el primero: «Milo j, Soledad» quedaba junto al «Soledad» original, la
+ * biblioteca leía el segundo y Normalizar volvía a proponer el mismo cambio.
+ */
+fun org.jaudiotagger.tag.Tag.setSingle(key: org.jaudiotagger.tag.FieldKey, value: String) {
+    runCatching { deleteField(key) }
+    setField(key, value)
+}
