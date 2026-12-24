@@ -61,6 +61,20 @@ object Settings {
             RENDER_HARDWARE -> System.setProperty("skiko.renderApi", if (Platform.isWindows) "DIRECT3D" else "OPENGL")
             RENDER_SOFTWARE -> System.setProperty("skiko.renderApi", "SOFTWARE_FAST")
         }
+        if (renderer != RENDER_SOFTWARE) syncWithGpu()
+    }
+
+    /**
+     * Linux: Skiko, además de sincronizar con la pantalla, frena los cuadros con un temporizador impreciso: en un
+     * monitor de 100 Hz salían a 66 fps (15,3 ms en vez de 10) y el desplazamiento iba a tirones (medido el
+     * 24/12/2026). Se apaga ese freno y la sincronía la impone Mesa (`vblank_mode=3`): 100 fps fijos. Con el
+     * controlador de NVIDIA, que no lee esa variable, se deja como estaba: sin ella dibujaría sin tope.
+     */
+    private fun syncWithGpu() {
+        if (Platform.isWindows || File("/sys/module/nvidia").exists()) return
+        if (com.kevshupp.kevmusic.desktop.local.Mpv.setNativeEnv("vblank_mode", "3")) {
+            System.setProperty("skiko.vsync.enabled", "false")
+        }
     }
 
     fun load() {

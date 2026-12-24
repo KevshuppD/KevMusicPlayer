@@ -169,7 +169,13 @@ object Updater {
 
     /** Abre la versión instalada y cierra esta. */
     fun relaunch(exit: () -> Unit) {
-        runCatching { ProcessBuilder("$INSTALL_DIR/bin/kevmusic-desktop").start() }
+        Instance.release()
+        runCatching {
+            ProcessBuilder("$INSTALL_DIR/bin/kevmusic-desktop").apply {
+                // Heredadas de la apertura desde el panel: no valen para el proceso nuevo
+                environment().keys.removeAll { it.startsWith("GIO_LAUNCHED_DESKTOP_FILE") }
+            }.start()
+        }
         exit()
     }
 

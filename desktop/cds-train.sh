@@ -79,7 +79,11 @@ for f in "$APP"/lib/*.desktop; do
     sed -i 's#^Exec=.*#Exec=/opt/kevmusic-desktop/bin/kevmusic-open#' "$f"
     sed -i 's/^Name=.*/Name=KevMusic Desktop/' "$f"
     grep -q '^StartupWMClass=' "$f" || echo 'StartupWMClass=kevmusic-desktop-kevmusic-desktop' >> "$f"
+    # El lanzador va como archivo del paquete. jpackage lo registra con xdg-desktop-menu y lo borra en el prerm de
+    # cada actualización: con la app abierta, Cinnamon perdía el fijado al panel y la mostraba como otra aplicación.
+    install -D -m 644 "$f" "$WORK/pkg/usr/share/applications/$(basename "$f")"
 done
+sed -i '/xdg-desktop-menu \(un\)\?install /d' "$WORK/pkg/DEBIAN/postinst" "$WORK/pkg/DEBIAN/prerm"
 # Modo local: el audio va por libmpv (Mpv.kt); apt la instala con el paquete
 CONTROL="$WORK/pkg/DEBIAN/control"
 if ! grep -q 'libmpv' "$CONTROL"; then

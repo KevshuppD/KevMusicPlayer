@@ -176,6 +176,10 @@ class Mpv private constructor(private val lib: LibMpv, private val ctx: Pointer)
             }
         }
 
+        /** Variable de entorno para las bibliotecas nativas que se carguen después (no sobrescribe la del usuario). */
+        fun setNativeEnv(name: String, value: String): Boolean =
+            runCatching { Native.load("c", LibC::class.java).setenv(name, value, 0) == 0 }.getOrDefault(false)
+
         fun create(): Mpv? = runCatching {
             fixNumericLocale()
             val lib = loadLib()

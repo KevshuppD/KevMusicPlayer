@@ -121,6 +121,9 @@ compose.desktop {
         jvmArgs += listOf("--add-opens", "java.desktop/sun.awt.X11=ALL-UNNAMED")
         // Sin tope, Java puede quedarse hasta con un cuarto de la RAM
         jvmArgs += "-Xmx512m"
+        // Skiko llama a System.gc() cada 30 s mientras dibuja: como limpieza completa paraba la app 30-60 ms (un tirón).
+        // En segundo plano quedan ~20 ms. ZGC lo quita del todo, pero retrasaba el arranque de 1,8 a 2,3 s
+        jvmArgs += "-XX:+ExplicitGCInvokesConcurrent"
         nativeDistributions {
             // appResources/windows-x64/libmpv-2.dll la descarga desktop-release.yml antes de empaquetar el .msi
             appResourcesRootDir.set(project.layout.projectDirectory.dir("appResources"))

@@ -28,6 +28,11 @@ object Instance {
         true
     }.getOrDefault(false)
 
+    /** Antes de reiniciar: sin el socket, la copia nueva no le pasa el "show" a esta, que se está cerrando. */
+    fun release() {
+        socket.delete()
+    }
+
     /** Empieza a escuchar; un socket huérfano (la app murió) se reemplaza. */
     fun listen() {
         runCatching {
