@@ -13,6 +13,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -25,6 +27,7 @@ import kotlinx.coroutines.delay
 
 enum class Section(val label: String, val icon: ImageVector) {
     Home("Inicio", Icons.Rounded.Home),
+    Search("Buscar", Icons.Rounded.Search),
     NowPlaying("Reproduciendo", Icons.Rounded.GraphicEq),
     Songs("Canciones", Icons.Rounded.MusicNote),
     Artists("Artistas", Icons.Rounded.Person),
@@ -53,6 +56,7 @@ sealed interface Detail {
     data class PlaylistDetail(val name: String) : Detail
     data object History : Detail
     data object NewSongs : Detail
+    data class Online(val collection: com.kevshupp.kevmusic.desktop.OnlineCollection) : Detail
 }
 
 @Composable
@@ -95,10 +99,10 @@ fun MainScreen(status: ConnStatus, section: Section, onSection: (Section) -> Uni
             Sidebar(status, section) { clearDetail(); onSection(it) }
             Box(Modifier.weight(1f).fillMaxHeight().padding(start = 28.dp, end = 28.dp, top = 24.dp)) {
                 val lib = library
-                if (section in setOf(Section.Home, Section.Songs, Section.Artists, Section.Albums, Section.Playlists) && lib == null) {
+                if (section in setOf(Section.Home, Section.Search, Section.Songs, Section.Artists, Section.Albums, Section.Playlists) && lib == null) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         if (loading) CircularProgressIndicator()
-                        else TextButton(onClick = { client.refreshLibrary(showProgress = true) }) { Text("Cargar la biblioteca del teléfono") }
+                        else TextButton(onClick = { client.reload() }) { Text("Cargar la biblioteca") }
                     }
                     return@Box
                 }
@@ -140,14 +144,21 @@ fun MainScreen(status: ConnStatus, section: Section, onSection: (Section) -> Uni
                         val songs = remember(lib) { lib!!.songs.sortedByDescending { it.added }.take(100) }
                         SongCollectionScreen("Nuevas", "Las ${songs.size} canciones agregadas más recientemente", songs.firstOrNull()?.id, songs, currentId, true) { back() }
                     }
+                    is Detail.Online -> OnlineCollectionScreen(d.collection, lib) { back() }
                     null -> when (section) {
+                        Section.Search -> SearchScreen(
+                            lib!!, currentId,
+                            onOpenPlaylist = { open(Detail.PlaylistDetail(it)) },
+                            onOpenOnline = { open(Detail.Online(it)) }
+                        )
                         Section.Home -> HomeScreen(
                             lib!!, currentId,
                             onOpenPlaylist = { open(Detail.PlaylistDetail(it)) },
                             onOpenArtist = { open(Detail.Artist(it)) },
                             onOpenHistory = { open(Detail.History) },
                             onOpenNew = { open(Detail.NewSongs) },
-                            onOpenSettings = { onSection(Section.Settings) }
+                            onOpenSettings = { onSection(Section.Settings) },
+                            onOpenOnline = { open(Detail.Online(it)) }
                         )
                         Section.NowPlaying -> StateReader(stateFlow) { NowPlayingScreen(it, lyrics) }
                         Section.Songs -> SongsScreen(lib!!, currentId)
@@ -180,7 +191,8 @@ private fun CollectionMenu(songs: List<com.kevshupp.kevmusic.desktop.Song>, what
                 text = { Text("Añadir a una lista…") }, leadingIcon = { Icon(Icons.Rounded.PlaylistAdd, null) },
                 onClick = { open = false; edits.addToPlaylist(songs.map { it.id }) }
             )
-            DropdownMenuItem(
+            val onPc by LocalClient.current.onPc.collectAsState()
+            if (!onPc) DropdownMenuItem(
                 text = { Text("Eliminar del teléfono…", color = MaterialTheme.colorScheme.error) },
                 leadingIcon = { Icon(Icons.Rounded.DeleteForever, null, tint = MaterialTheme.colorScheme.error) },
                 onClick = { open = false; edits.deleteSongs(songs, what) }
@@ -213,6 +225,15 @@ private fun Sidebar(status: ConnStatus, section: Section, onSection: (Section) -
             }
         }
         Spacer(Modifier.weight(1f))
+        val account by com.kevshupp.kevmusic.desktop.CloudSession.account.collectAsState()
+        val waiting by com.kevshupp.kevmusic.desktop.WebLogin.waiting.collectAsState()
+        if (account == null) {
+            TextButton(onClick = { com.kevshupp.kevmusic.desktop.WebLogin.start() }) {
+                Icon(Icons.Rounded.Cloud, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (waiting) "Esperando al navegador…" else "Iniciar sesión", fontSize = 12.sp)
+            }
+        }
         val hasPhone = remember(status) { com.kevshupp.kevmusic.desktop.Config.load() != null }
         if (!hasPhone) {
             // Sin teléfono: la app funciona con la música del PC; emparejar es opcional
@@ -221,13 +242,15 @@ private fun Sidebar(status: ConnStatus, section: Section, onSection: (Section) -
                 Spacer(Modifier.width(8.dp))
                 Text("Música de este PC", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            TextButton(onClick = { client.reload() }) { Text("Recargar", fontSize = 12.sp) }
             TextButton(onClick = { com.kevshupp.kevmusic.desktop.ConnectRequest.open = true }) {
                 Icon(Icons.Rounded.PhoneAndroid, null, Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Conectar teléfono", fontSize = 12.sp)
             }
         } else {
-            val (dot, label) = when (status) {
+            val phoneOptional by client.onPc.collectAsState()
+            val (dot, label) = if (phoneOptional && status !is ConnStatus.Connected) Color.Gray to "Música de este PC" else when (status) {
                 is ConnStatus.Connected -> Color(0xFF00E676) to status.device
                 is ConnStatus.Connecting -> Color(0xFFFFC400) to "Conectando…"
                 is ConnStatus.Failed -> Color(0xFFFF5252) to "Teléfono sin conexión"
@@ -244,7 +267,7 @@ private fun Sidebar(status: ConnStatus, section: Section, onSection: (Section) -
                 Text(status.message, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp))
             }
             Row {
-                TextButton(onClick = { client.refreshLibrary(showProgress = true) }, enabled = !loading) { Text(if (loading) "Cargando…" else "Recargar", fontSize = 12.sp) }
+                TextButton(onClick = { client.reload() }, enabled = !loading) { Text(if (loading) "Cargando…" else "Recargar", fontSize = 12.sp) }
                 TextButton(onClick = { client.disconnect(forget = true) }) { Text("Desvincular", fontSize = 12.sp) }
             }
         }
@@ -255,7 +278,7 @@ private fun Sidebar(status: ConnStatus, section: Section, onSection: (Section) -
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun PlayerBar(state: PlayerState?, onOpenNowPlaying: () -> Unit) {
     val client = LocalClient.current
@@ -267,9 +290,21 @@ private fun PlayerBar(state: PlayerState?, onOpenNowPlaying: () -> Unit) {
         Row(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(onClick = onOpenNowPlaying).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
             AlbumArt(state?.id?.takeIf { it != 0L }, 60.dp, corner = 10.dp, seed = state?.album ?: "")
             Spacer(Modifier.width(12.dp))
-            Column {
+            Column(Modifier.weight(1f, fill = false)) {
                 Text(state?.title?.ifBlank { null } ?: "Sin reproducción", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 ArtistLinks(state?.artist ?: "")
+            }
+            val id = state?.id ?: 0L
+            if (id != 0L) {
+                val lib by client.library.collectAsState()
+                val favorite = remember(id, lib) { client.isFavorite(id, lib) }
+                Spacer(Modifier.width(6.dp))
+                IconButton(onClick = { client.toggleFavorite(id) }) {
+                    Icon(
+                        if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorita",
+                        tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
 
@@ -319,19 +354,27 @@ private fun PlayerBar(state: PlayerState?, onOpenNowPlaying: () -> Unit) {
             val onPc by client.onPc.collectAsState()
             val status by client.status.collectAsState()
             var menu by remember { mutableStateOf(false) }
+            val elsewhere by client.phoneNowPlaying.collectAsState()
+            val localPlaying = state?.playing == true
+            if (onPc && !localPlaying) elsewhere?.let { (title, _) ->
+                TextButton(onClick = { client.takeOver() }) {
+                    Text("Teléfono: $title · Traer aquí", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp))
+                }
+            }
+            SleepTimerButton()
             Box {
                 IconButton(onClick = { menu = true }) {
                     Icon(if (onPc) Icons.Rounded.Computer else Icons.Rounded.PhoneAndroid, if (onPc) "Suena en este PC" else "Suena en el teléfono", tint = MaterialTheme.colorScheme.primary)
                 }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
-                        text = { Column { Text("En el teléfono"); Text(if (status is ConnStatus.Connected) "Control remoto" else "Sin conexión", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
+                        text = { Column { Text("En el teléfono"); val cloud by client.cloudPhone.collectAsState(); Text(if (status is ConnStatus.Connected) "Control remoto" else cloud?.let { "Por la nube · ${it.name}" } ?: "Sin conexión", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
                         leadingIcon = { Icon(Icons.Rounded.PhoneAndroid, null) },
                         trailingIcon = { if (!onPc) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             menu = false
                             // Sin teléfono emparejado: abrir la pantalla para emparejar
-                            if (com.kevshupp.kevmusic.desktop.Config.load() == null) com.kevshupp.kevmusic.desktop.ConnectRequest.open = true
+                            if (com.kevshupp.kevmusic.desktop.Config.load() == null && client.cloudPhone.value == null) com.kevshupp.kevmusic.desktop.ConnectRequest.open = true
                             else client.setPlayOnPc(false)
                         }
                     )
@@ -347,13 +390,44 @@ private fun PlayerBar(state: PlayerState?, onOpenNowPlaying: () -> Unit) {
             val max = if (onPc) 100 else state?.volumeMax ?: 15
             val pcVolume by client.local.volumeLevel.collectAsState()
             val vol = if (onPc) pcVolume else state?.volume ?: 0
+            // La rueda sobre el icono o la barra sube y baja el volumen; el panel táctil manda fracciones, se acumulan
+            var wheel by remember { mutableStateOf(0f) }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.onPointerEvent(PointerEventType.Scroll) { event ->
+                    wheel += event.changes.first().scrollDelta.y
+                    val steps = wheel.toInt()
+                    if (steps != 0) {
+                        wheel -= steps
+                        client.setVolume((vol - steps * if (max > 30) 5 else 1).coerceIn(0, max))
+                    }
+                }
+            ) {
             Icon(if (vol == 0) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(8.dp))
             Slider(
                 value = vol.toFloat(), onValueChange = { client.setVolume(it.toInt()) },
                 valueRange = 0f..max.toFloat(), steps = if (max > 30) 0 else (max - 1).coerceAtLeast(0),
-                modifier = Modifier.width(160.dp)
+                modifier = Modifier.width(140.dp)
             )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SleepTimerButton() {
+    val client = LocalClient.current
+    val timer by client.sleepTimer.collectAsState()
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(Icons.Rounded.Bedtime, "Temporizador de apagado", tint = if (timer != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        DropdownMenu(open, { open = false }) {
+            timer?.let { DropdownMenuItem(text = { Text("Quitar ($it)") }, onClick = { client.setSleepTimer(null); open = false }) }
+            listOf(15, 30, 45, 60, 90).forEach { m -> DropdownMenuItem(text = { Text("$m minutos") }, onClick = { client.setSleepTimer(m); open = false }) }
+            DropdownMenuItem(text = { Text("Al terminar la canción") }, onClick = { client.setSleepTimer(0); open = false })
         }
     }
 }

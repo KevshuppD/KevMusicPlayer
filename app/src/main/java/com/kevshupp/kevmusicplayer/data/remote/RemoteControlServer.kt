@@ -111,12 +111,16 @@ class RemoteControlServer(
         val connectedClients = MutableStateFlow<List<String>>(emptyList())
         /** PCs conectados que aceptan "Sonar en el PC" desde el teléfono (envían `proto` ≥ 7 en `hello`). */
         val handoffTargets = MutableStateFlow<List<String>>(emptyList())
+        /** Los PCs llegan por la red local y por la nube ([com.kevshupp.kevmusicplayer.data.cloud.CloudDevices]). */
+        @Volatile var lanTargets: List<String> = emptyList()
+        @Volatile var cloudTargets: List<String> = emptyList()
+        fun publishTargets() { handoffTargets.value = (lanTargets + cloudTargets).distinct() }
         /** "Sonar en este PC" pedido desde el teléfono (selector de dispositivos): nombre del PC. */
         val handoffRequests = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
 
         /** Lo que suena en un PC conectado ("Sonar en este PC" activo allí); null si ninguno. */
         /** [pos] en ms a la hora local [at] (llegada del mensaje); mientras suena se interpola. */
-        data class PcPlayback(val pc: String, val playing: Boolean, val title: String, val artist: String, val pos: Long = 0, val at: Long = 0)
+        data class PcPlayback(val pc: String, val playing: Boolean, val title: String, val artist: String, val pos: Long = 0, val at: Long = 0, val volume: Int = -1, val shuffle: Boolean = false, val repeat: Int = 0)
         val pcPlayback = MutableStateFlow<PcPlayback?>(null)
         /** "Traer al teléfono" desde el reproductor: el PC vuelve a sonar en el teléfono con su cola. */
         val handoffBackRequests = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
@@ -304,7 +308,8 @@ class RemoteControlServer(
         server = null
         pairingCode.value = null
         connectedClients.value = emptyList()
-        handoffTargets.value = emptyList()
+        lanTargets = emptyList()
+        publishTargets()
         _running.value = false
     }
 
@@ -398,7 +403,7 @@ class RemoteControlServer(
             "pcPlayback" -> pcPlayback.value =
                 if (msg.optBoolean("active")) PcPlayback(
                     socket.clientName, msg.optBoolean("playing"), msg.optString("title"), msg.optString("artist"),
-                    msg.optLong("pos"), android.os.SystemClock.elapsedRealtime()
+                    msg.optLong("pos"), android.os.SystemClock.elapsedRealtime(), msg.optInt("volume", -1), msg.optBoolean("shuffle"), msg.optInt("repeat")
                 )
                 else pcPlayback.value?.takeIf { it.pc != socket.clientName }
             "cloudLinkRequest" -> scope.launch {
@@ -545,7 +550,8 @@ class RemoteControlServer(
 
     private fun updateConnectedClients() {
         connectedClients.value = sockets.filter { it.authorized }.map { it.clientName }
-        handoffTargets.value = sockets.filter { it.authorized && it.clientProto >= 7 }.map { it.clientName }.distinct()
+        lanTargets = sockets.filter { it.authorized && it.clientProto >= 7 }.map { it.clientName }.distinct()
+        publishTargets()
     }
 
     // ---------- mDNS ----------

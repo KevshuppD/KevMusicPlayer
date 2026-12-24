@@ -59,3 +59,5 @@ La app Diario (`../Diario_alikevin`) usa dos puntos de entrada; cambiar nombres,
 - **Rankings en Inicio (`HomeCharts`, `data/Charts.kt`):** país del usuario (SIM/red, o el elegido en el perfil), mundial, Latinoamérica y los países de los artistas que escucha (≥10 % de las escuchas; país según MusicBrainz, en `artist_countries`); K-Pop si escucha Corea. Ids fijos de "Deezer Charts". Solo con bajo demanda listo.
 - **Reproductor:** una temporal dice "Temporal" junto al formato y tiene "Guardar en el teléfono" (`OnDemandTracks.saveToLibrary`).
 - **Listas:** las de Deezer, el Descubrimiento y las propias comparten aspecto (panel flotante `ListPanel`, portada `COLLECTION_COVER`, `CollectionActions` en `ui/screens/CollectionHeader.kt`).
+
+- **Deezer caído en el bot (24/12/2026):** contesta con texto "Deezer is temporarily unavailable…"; la app y el PC (`failIfUnavailable` / `TelegramPc.request`) lo tratan como fallo al momento en vez de esperar 90 s. Sin probar contra el bot.

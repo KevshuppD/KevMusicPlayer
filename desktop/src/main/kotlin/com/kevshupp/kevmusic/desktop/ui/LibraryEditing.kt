@@ -46,7 +46,7 @@ class LibraryEdits {
     fun songMenuItems(client: com.kevshupp.kevmusic.desktop.RemoteClient, songs: List<Song>, what: String, playlist: String? = null) = buildList {
         add(ContextMenuItem("Añadir a una lista…") { addToPlaylist(songs.map { it.id }) })
         if (playlist != null) add(ContextMenuItem("Quitar de esta lista") { client.removeFromPlaylist(playlist, songs.map { it.id }) })
-        add(ContextMenuItem("Eliminar del teléfono…") { deleteSongs(songs, what) })
+        if (!client.onPc.value) add(ContextMenuItem("Eliminar del teléfono…") { deleteSongs(songs, what) })
     }
 }
 

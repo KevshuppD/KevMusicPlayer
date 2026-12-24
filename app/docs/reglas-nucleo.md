@@ -1,5 +1,7 @@
 # Reglas críticas del núcleo (§5 A–D.4)
 
+> **Títulos mal leídos por Android (24/12/2026):** `data/TagText.repair()` corrige al escanear los que MediaStore devuelve como UTF-8 leído en Windows-1252 ("ï»¿Youâ€™re"); no toca el archivo. **La causa era nuestra:** los atajos `title`/`artist`/`album` de mp3agic escriben UTF-16BE con BOM; usar siempre `setId3Names()`. Los archivos ya escritos así se arreglan al volver a guardar sus etiquetas.
+
 > Parte de `app.md` (índice en `/app.md`). Autenticación y firmas, carátulas, fotos de artistas, reproducción, estado de la biblioteca (`MediaBrowserViewModel`), identidad de canciones (`_id`), reglas de UI/sync y escritura física de audio. Léelo antes de tocar `playback/`, Room, MediaStore o archivos de audio.
 
 ---

@@ -103,6 +103,51 @@ object CloudSession {
         flushPending()
     }
 
+    /** Sesión iniciada en el navegador ([WebLogin]); el ID token se pide con el refresh token al usarlo. */
+    fun adopt(refresh: String, uid: String, email: String, name: String, photo: String) = scope.launch {
+        mutex.withLock {
+            refreshToken = refresh; idToken = null; idTokenExpiry = 0
+            _account.value = CloudAccount(uid, email, name, photo)
+            _error.value = null
+            save()
+        }
+        flushPending()
+    }
+
+    fun fail(message: String) { _error.value = message }
+
+    /** Configuración pública del proyecto para el SDK web. */
+    fun webConfig(): String = JSONObject().put("apiKey", API_KEY).put("authDomain", "$PROJECT.firebaseapp.com").put("projectId", PROJECT).toString()
+
+    // ---------- Listas ----------
+
+    /**
+     * Cambia una lista en `users/<uid>/playlists/<id>` con el mismo formato que `RealtimePlaylistSync` del
+     * teléfono, que la recibe por su oyente. [delete] deja la lápida.
+     */
+    suspend fun writePlaylist(name: String, add: List<String> = emptyList(), remove: List<String> = emptyList(), delete: Boolean = false): Result<Unit> {
+        val id = uid ?: return Result.failure(Exception("Inicia sesión con Google en Ajustes"))
+        val token = token() ?: return Result.failure(Exception(_error.value ?: "Sin conexión con la nube"))
+        fun values(keys: List<String>) = JSONObject().put("values", JSONArray(keys.map(::str)))
+        val fields = JSONObject().put("name", str(name))
+        val mask = mutableListOf("name")
+        val transforms = JSONArray().put(JSONObject().put("fieldPath", "updatedAt").put("setToServerValue", "REQUEST_TIME"))
+        if (add.isNotEmpty() || delete || remove.isEmpty()) { fields.put("deleted", JSONObject().put("booleanValue", delete)); mask += "deleted" }
+        if (delete) { fields.put("songs", JSONObject().put("arrayValue", JSONObject())); mask += "songs" }
+        if (add.isNotEmpty()) transforms.put(JSONObject().put("fieldPath", "songs").put("appendMissingElements", values(add)))
+        if (remove.isNotEmpty()) transforms.put(JSONObject().put("fieldPath", "songs").put("removeAllFromArray", values(remove)))
+        val write = JSONObject()
+            .put("update", JSONObject().put("name", "$DOCS/users/$id/playlists/${docId(name)}").put("fields", fields))
+            .put("updateMask", JSONObject().put("fieldPaths", JSONArray(mask)))
+            .put("updateTransforms", transforms)
+        return kotlinx.coroutines.withContext(Dispatchers.IO) {
+            runCatching {
+                post("https://firestore.googleapis.com/v1/$DOCS:commit", JSONObject().put("writes", JSONArray().put(write)).toString().toRequestBody(json), token)
+                Unit
+            }
+        }
+    }
+
     fun signOut() {
         refreshToken = null; idToken = null; idTokenExpiry = 0
         _account.value = null

@@ -39,13 +39,15 @@ class LocalPlayer(private val scope: CoroutineScope) {
 
     /** Canciones del teléfono que el PC no tiene (ver `RemoteClient.withPhoneSongs`): suenan bajo demanda. */
     @Volatile var remoteSongs: Map<Long, com.kevshupp.kevmusic.desktop.Song> = emptyMap()
+    /** Resultados en línea (Deezer) que se piden para escuchar: suenan bajo demanda, sin estar en la biblioteca. */
+    val onlineSongs = java.util.concurrent.ConcurrentHashMap<Long, com.kevshupp.kevmusic.desktop.Song>()
     /** Consigue el archivo de una canción remota (ver [com.kevshupp.kevmusic.desktop.OnDemand]). */
     var resolver: suspend (com.kevshupp.kevmusic.desktop.Song) -> Result<File> = { Result.failure(Exception("Esta canción solo está en el teléfono")) }
     // Archivos ya conseguidos en esta sesión (id → archivo)
     private val resolved = java.util.concurrent.ConcurrentHashMap<Long, File>()
     private var resolveJob: Job? = null
-    private fun playable(id: Long) = id in tracks || id in remoteSongs
-    private fun songOf(id: Long) = tracks[id]?.song ?: remoteSongs[id]
+    private fun playable(id: Long) = songOf(id) != null
+    fun songOf(id: Long) = tracks[id]?.song ?: remoteSongs[id] ?: onlineSongs[id]
     private var mpv: Mpv? = null
     private var order: MutableList<Long> = mutableListOf()
     /** Orden antes de activar el aleatorio, para volver a él. */
@@ -93,15 +95,22 @@ class LocalPlayer(private val scope: CoroutineScope) {
         if (m == null) { _error.value = Mpv.unavailableReason; return null }
         _error.value = null
         m.setVolume(volume)
+        m.applyEffects()
         m.listener = object : Mpv.Listener {
             // Mientras se consigue una canción bajo demanda el archivo anterior sigue cargado en mpv: su posición
             // no debe pisar el estado (quitaba el "cargando" y mostraba la posición de la otra canción)
             override fun onPosition(seconds: Double) {
                 if (resolving) return
-                update { copy(position = (seconds * 1000).toLong(), buffering = false) }
+                // La pausa se lee en el momento: un aviso atrasado dejaba "en pausa" una canción que sonaba
+                val playing = !m.isPaused()
+                update { copy(position = (seconds * 1000).toLong(), buffering = false, playing = playing) }
             }
             override fun onDuration(seconds: Double) = update { copy(duration = (seconds * 1000).toLong()) }
-            override fun onPause(paused: Boolean) = update { copy(playing = !paused) }
+            override fun onPause(paused: Boolean) {
+                if (resolving) return
+                val playing = !m.isPaused()
+                update { copy(playing = playing) }
+            }
             override fun onEndOfFile() { scope.launch { advance(auto = true) } }
             override fun onError(message: String) { _error.value = message }
         }
@@ -197,6 +206,34 @@ class LocalPlayer(private val scope: CoroutineScope) {
         publishQueue()
     }
 
+    /** Saca de la cola las canciones que cumplan [isIt] (artista, título); si era la que sonaba, sigue la siguiente. */
+    fun drop(isIt: (String, String) -> Boolean) = synchronized(lock) {
+        val dead = order.filter { id -> songOf(id)?.let { isIt(it.artist, it.title) } == true }.toSet()
+        if (dead.isEmpty()) return
+        val wasCurrent = order.getOrNull(index) in dead
+        val paused = _state.value?.playing != true
+        index -= order.take(index.coerceAtLeast(0)).count { it in dead }
+        order = order.filter { it !in dead }.toMutableList()
+        unshuffled = unshuffled?.filter { it !in dead }
+        if (order.isEmpty()) {
+            resolveJob?.cancel()
+            resolving = false
+            index = -1
+            mpv?.setPaused(true)
+            _state.value = null
+            _lyrics.value = null
+            publishQueue()
+            return
+        }
+        if (wasCurrent) {
+            if (index >= order.size) index = 0
+            playCurrent(paused)
+        } else {
+            publishQueue()
+            update { copy(index = this@LocalPlayer.index) }
+        }
+    }
+
     fun moveInQueue(from: Int, to: Int) = synchronized(lock) {
         if (from !in order.indices || to !in order.indices) return
         val current = order[index]
@@ -204,6 +241,9 @@ class LocalPlayer(private val scope: CoroutineScope) {
         index = order.indexOf(current)
         publishQueue()
     }
+
+    /** Ecualizador y demás de Ajustes, sobre lo que esté sonando. */
+    fun applyEffects() { mpv?.applyEffects() }
 
     /** Pausa al pasar el audio al teléfono. */
     fun pause() {
@@ -279,14 +319,14 @@ class LocalPlayer(private val scope: CoroutineScope) {
     /** Pide por adelantado la siguiente canción remota de la cola, para que no haya espera al llegar. */
     private fun prefetchNext() {
         val next = order.getOrNull(index + 1) ?: return
-        val s = remoteSongs[next] ?: return
+        val s = songOf(next)?.takeIf { next !in tracks } ?: return
         if (resolved.containsKey(next)) return
         scope.launch(Dispatchers.IO) { resolver(s).onSuccess { resolved[next] = it } }
     }
 
     private fun countPlay(id: Long) {
         // Las remotas son del teléfono: solo se suman en la nube, y el teléfono las recibe por su oyente
-        remoteSongs[id]?.takeIf { id !in tracks }?.let {
+        songOf(id)?.takeIf { id !in tracks }?.let {
             com.kevshupp.kevmusic.desktop.CloudSession.recordPlay(it.artist, it.title, System.currentTimeMillis())
             return
         }

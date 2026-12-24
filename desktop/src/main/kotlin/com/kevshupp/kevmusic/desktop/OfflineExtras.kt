@@ -1,6 +1,9 @@
 package com.kevshupp.kevmusic.desktop
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -70,20 +73,71 @@ object OfflineExtras {
 
     // ---------- Carátulas ----------
 
-    /** Bytes de la carátula (JPEG/PNG) o null. */
+    /**
+     * Bytes de la carátula (JPEG/PNG), o null si no existe. Si no se pudo preguntar (sin red, fuente que rechaza
+     * o limita) lanza una excepción: eso no se guarda como "no tiene" y se vuelve a intentar.
+     */
     suspend fun cover(song: Song): ByteArray? = withContext(Dispatchers.IO) {
         // 1) El archivo bajo demanda ya descargado trae la suya
         if (song.id > 0) OnDemand.cached(song.id)?.let { file ->
             runCatching { org.jaudiotagger.audio.AudioFileIO.read(file).tag?.firstArtwork?.binaryData }.getOrNull()
                 ?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
         }
-        // 2) Deezer, por artista y álbum (o título)
-        val f = key("art2", song.artist, song.album.ifBlank { song.title })
-        if (f.isFile && f.length() > 0) return@withContext f.readBytes()
+        // 2) Deezer y, si no la da, iTunes; por artista y álbum (o título)
+        val f = key("art3", song.artist, song.album.ifBlank { song.title })
+        fun saved() = f.takeIf { it.isFile && it.length() > 0 }?.readBytes()
+        saved()?.let { return@withContext it }
         if (recentMiss(f)) return@withContext null
-        val bytes = runCatching { fromDeezer(song) }.getOrNull()
-        runCatching { dir.mkdirs(); f.writeBytes(bytes ?: ByteArray(0)) }
-        bytes
+        var failure: Throwable? = null
+        var bytes: ByteArray? = null
+        if (System.currentTimeMillis() > deezerBlockedUntil) {
+            runCatching { fromDeezer(song) }.onSuccess { bytes = it }.onFailure {
+                failure = it
+                deezerBlockedUntil = System.currentTimeMillis() + 10 * 60_000
+            }
+        } else failure = IllegalStateException("Deezer no responde")
+        if (bytes == null) {
+            // iTunes admite unas 20 búsquedas por minuto: de una en una y espaciadas
+            itunesTurn.withLock {
+                saved()?.let { return@withContext it }
+                delay((nextItunes - System.currentTimeMillis()).coerceAtLeast(0))
+                nextItunes = System.currentTimeMillis() + 3200
+                bytes = fromItunes(song)
+            }
+        }
+        val found = bytes
+        if (found == null) failure?.let { throw it }
+        runCatching { dir.mkdirs(); f.writeBytes(found ?: ByteArray(0)) }
+        found
+    }
+
+    @Volatile private var deezerBlockedUntil = 0L
+    private val itunesTurn = Mutex()
+    @Volatile private var nextItunes = 0L
+
+    private fun get(url: okhttp3.HttpUrl): ByteArray =
+        http.newCall(Request.Builder().url(url).build()).execute().use { r ->
+            check(r.isSuccessful) { "HTTP ${r.code} de ${url.host}" }
+            r.body!!.bytes()
+        }
+
+    private fun fromItunes(song: Song): ByteArray? {
+        val artist = song.artist.substringBefore(",").replace(featPart, "").trim()
+        val album = song.album.takeIf { it.isNotBlank() && !it.equals("<unknown>", true) }
+        val suffix = Regex("""\s+-\s+(single|ep)$""", RegexOption.IGNORE_CASE)
+        fun find(term: String, entity: String, field: String, wanted: String): String? {
+            val url = "https://itunes.apple.com/search".toHttpUrl().newBuilder().addQueryParameter("media", "music")
+                .addQueryParameter("entity", entity).addQueryParameter("term", term).addQueryParameter("limit", "25").build()
+            val results = JSONObject(get(url).decodeToString()).optJSONArray("results") ?: return null
+            return (0 until results.length()).map { results.getJSONObject(it) }.firstOrNull {
+                it.optString("artistName").contains(artist, ignoreCase = true) &&
+                    YtMusic.sameText(it.optString(field).replace(suffix, ""), wanted)
+            }?.optString("artworkUrl100")?.takeIf { it.startsWith("http") }
+        }
+        val cover = album?.let { find("$artist $it", "album", "collectionName", it) }
+            ?: find("$artist ${song.title.replace(featPart, "")}", "song", "trackName", song.title)
+            ?: return null
+        return get(cover.replace("100x100bb", "600x600bb").toHttpUrl())
     }
 
     private val featPart = Regex("""\s*[(\[]?\s*(feat|ft|with)\.?\s.*$""", RegexOption.IGNORE_CASE)
@@ -91,8 +145,10 @@ object OfflineExtras {
     /** Búsqueda simple de Deezer: la avanzada (`artist:"…" album:"…"`) no encuentra títulos con paréntesis. */
     private fun search(q: String): List<JSONObject> {
         val url = "https://api.deezer.com/search".toHttpUrl().newBuilder().addQueryParameter("q", q).addQueryParameter("limit", "25").build()
-        val data = http.newCall(Request.Builder().url(url).build()).execute().use { JSONObject(it.body!!.string()).optJSONArray("data") }
-            ?: return emptyList()
+        // Un rechazo (403 de la red, cuota) no es "no encontrada"
+        val reply = JSONObject(get(url).decodeToString())
+        check(!reply.has("error")) { "Deezer: ${reply.opt("error")}" }
+        val data = reply.optJSONArray("data") ?: return emptyList()
         return (0 until data.length()).map { data.getJSONObject(it) }
     }
 
@@ -109,6 +165,6 @@ object OfflineExtras {
             }
             ?: return null
         val cover = best.optJSONObject("album")?.optString("cover_xl")?.takeIf { it.startsWith("http") } ?: return null
-        return http.newCall(Request.Builder().url(cover).build()).execute().use { r -> if (r.isSuccessful) r.body!!.bytes() else null }
+        return get(cover.toHttpUrl())
     }
 }

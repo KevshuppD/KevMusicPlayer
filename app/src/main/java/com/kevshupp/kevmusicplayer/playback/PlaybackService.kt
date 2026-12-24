@@ -93,6 +93,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private var remoteControlServer: com.kevshupp.kevmusicplayer.data.remote.RemoteControlServer? = null
+    private var cloudDevices: com.kevshupp.kevmusicplayer.data.cloud.CloudDevices? = null
 
     private val volumeFadeHelper: VolumeFadeHelper by lazy {
         VolumeFadeHelper(
@@ -274,6 +275,7 @@ class PlaybackService : MediaLibraryService() {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (!playWhenReady && alarmRinging) {
                     alarmRinging = false
+                    com.kevshupp.kevmusicplayer.data.remote.PcRemote.localOnly = false
                     AlarmActivity.dismiss(this@PlaybackService)
                     player.setAudioAttributes(audioAttributes(C.USAGE_MEDIA), false)
                     player.repeatMode = Player.REPEAT_MODE_OFF
@@ -517,6 +519,20 @@ class PlaybackService : MediaLibraryService() {
                 )
             }
 
+            /** Sonando en un PC: siguiente, anterior y reproducir de la notificación, los auriculares o el widget van allí. */
+            @Deprecated("Deprecated in Java")
+            override fun onPlayerCommandRequest(session: MediaSession, controller: MediaSession.ControllerInfo, playerCommand: Int): Int {
+                val pc = com.kevshupp.kevmusicplayer.data.remote.PcRemote
+                val fromOutside = controller.packageName != packageName || session.isMediaNotificationController(controller)
+                val sent = when (playerCommand) {
+                    Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> pc.interceptSkip(true)
+                    Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> pc.interceptSkip(false)
+                    Player.COMMAND_PLAY_PAUSE -> fromOutside && pc.interceptToggle()
+                    else -> false
+                }
+                return if (sent) SessionResult.RESULT_INFO_SKIPPED else SessionResult.RESULT_SUCCESS
+            }
+
             override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
                 if (session.isMediaNotificationController(controller)) {
                     TelemetryLogger.logWarn(this@PlaybackService, "Playback_Notification", "Media notification controller disconnected")
@@ -569,11 +585,11 @@ class PlaybackService : MediaLibraryService() {
                 if (exoplayer != null) {
                     when (customCommand.customAction) {
                         "ACTION_SKIP_NEXT" -> {
-                            volumeFadeHelper.performManualSkip(exoplayer, next = true)
+                            if (!com.kevshupp.kevmusicplayer.data.remote.PcRemote.interceptSkip(true)) volumeFadeHelper.performManualSkip(exoplayer, next = true)
                             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                         }
                         "ACTION_SKIP_PREV" -> {
-                            volumeFadeHelper.performManualSkip(exoplayer, next = false)
+                            if (!com.kevshupp.kevmusicplayer.data.remote.PcRemote.interceptSkip(false)) volumeFadeHelper.performManualSkip(exoplayer, next = false)
                             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                         }
                     }
@@ -594,6 +610,7 @@ class PlaybackService : MediaLibraryService() {
 
         com.kevshupp.kevmusicplayer.data.cast.CastController.bindPlayer(this, player)
         com.kevshupp.kevmusicplayer.data.remote.PcRemote.bindPlayer(player)
+        com.kevshupp.kevmusicplayer.data.remote.PcRemote.findSong = { title, artist -> cloudDevices?.find(title, artist) }
         com.kevshupp.kevmusicplayer.data.cast.CastController.onRepeated = {
             pendingPlayId = player.currentMediaItem?.mediaId
             commitPendingPlay(player)
@@ -617,6 +634,15 @@ class PlaybackService : MediaLibraryService() {
         }
         mediaLibrarySession = sessionBuilder.build()
         updateRemoteControlServer()
+        // Ver y controlar la reproducción desde otros dispositivos con la misma cuenta, sin conexión directa
+        cloudDevices = com.kevshupp.kevmusicplayer.data.cloud.CloudDevices(
+            this,
+            serviceScope,
+            playerProvider = { mediaLibrarySession?.player },
+            onSkip = { next ->
+                (mediaLibrarySession?.player as? ExoPlayer)?.let { volumeFadeHelper.performManualSkip(it, next = next) }
+            }
+        ).also { it.start() }
 
         val defaultNotificationProvider = DefaultMediaNotificationProvider.Builder(this)
             .setChannelId(CHANNEL_ID)
@@ -928,6 +954,7 @@ class PlaybackService : MediaLibraryService() {
             audio.setStreamVolume(stream, 1, 0)
             player.setAudioAttributes(audioAttributes(C.USAGE_ALARM), false)
             alarmRinging = true
+            com.kevshupp.kevmusicplayer.data.remote.PcRemote.localOnly = true
             AlarmActivity.show(this@PlaybackService)
             player.setMediaItems(songs.map { song ->
                 val uri = Uri.parse(song.uriString)
@@ -1167,6 +1194,8 @@ class PlaybackService : MediaLibraryService() {
         notificationCheckJob?.cancel()
         remoteControlServer?.stop()
         remoteControlServer = null
+        cloudDevices?.stop()
+        cloudDevices = null
         serviceScope.cancel()
 
         val eqPrefs = PreferenceConstants.getEqualizerPrefs(this)

@@ -1,5 +1,8 @@
 package com.kevshupp.kevmusicplayer.ui.screens
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.kevshupp.kevmusicplayer.data.LyricsTranslator
 import com.kevshupp.kevmusicplayer.ui.screens.dialogs.*
 import androidx.compose.animation.*
@@ -174,7 +177,8 @@ fun PlayerScreen(
         }
     }
 
-    val onSkipNext = {
+    val onSkipNext = fun() {
+        if (com.kevshupp.kevmusicplayer.data.remote.PcRemote.interceptSkip(true)) return
         val crossfadeSeconds = settingsPrefs.getInt("crossfade_duration", 0)
         val controller = player as? androidx.media3.session.MediaController
         if (controller != null && crossfadeSeconds > 0) {
@@ -191,7 +195,8 @@ fun PlayerScreen(
         }
     }
 
-    val onSkipPrevious = {
+    val onSkipPrevious = fun() {
+        if (com.kevshupp.kevmusicplayer.data.remote.PcRemote.interceptSkip(false)) return
         val crossfadeSeconds = settingsPrefs.getInt("crossfade_duration", 0)
         val controller = player as? androidx.media3.session.MediaController
         if (controller != null && crossfadeSeconds > 0) {
@@ -421,6 +426,10 @@ fun PlayerScreen(
     val artist = metadata?.artist?.toString() ?: "Select a song"
     
     // Custom controls state
+    // Solo aleatorio y repetir del PC: leer todo lo suyo aquí redibujaba la pantalla entera cada pocos segundos
+    val pcModes by remember {
+        com.kevshupp.kevmusicplayer.data.remote.RemoteControlServer.pcPlayback.map { pc -> pc?.let { it.shuffle to it.repeat } }.distinctUntilChanged()
+    }.collectAsState(com.kevshupp.kevmusicplayer.data.remote.RemoteControlServer.pcPlayback.value?.let { it.shuffle to it.repeat })
     val shuffleEnabled = playerState.shuffleModeEnabled
     var repeatMode by remember(playerState.currentSong) {
         mutableStateOf(player.repeatMode)
@@ -680,7 +689,7 @@ fun PlayerScreen(
                                     showTranslation = true
                                 }
                             },
-                            onLineClick = { timeMs -> player.seekTo(timeMs) },
+                            onLineClick = { timeMs -> if (!com.kevshupp.kevmusicplayer.data.remote.PcRemote.interceptSeek(timeMs)) player.seekTo(timeMs) },
                             onEditClick = {
                                 editLyricsText = lyricsText ?: ""
                                 showEditLyricsDialog = true
@@ -1038,21 +1047,24 @@ fun PlayerScreen(
                                      // Repeat Button (Far Left)
                                      IconButton(
                                          onClick = {
-                                             val nextMode = when (repeatMode) {
+                                             val nextMode = when (pcModes?.second ?: repeatMode) {
                                                  Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
                                                  Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
                                                  else -> Player.REPEAT_MODE_OFF
                                              }
-                                             repeatMode = nextMode
-                                             player.repeatMode = nextMode
+                                             if (!com.kevshupp.kevmusicplayer.data.remote.PcRemote.interceptRepeat(nextMode)) {
+                                                 repeatMode = nextMode
+                                                 player.repeatMode = nextMode
+                                             }
                                          },
                                          modifier = Modifier.size(44.dp)
                                      ) {
-                                         val repeatIcon = when (repeatMode) {
+                                         val shownRepeat = pcModes?.second ?: repeatMode
+                                         val repeatIcon = when (shownRepeat) {
                                              Player.REPEAT_MODE_ONE -> com.kevshupp.kevmusicplayer.ui.theme.px(Icons.Rounded.RepeatOne)
                                              else -> com.kevshupp.kevmusicplayer.ui.theme.px(Icons.Rounded.Repeat)
                                          }
-                                         val isRepeatActive = repeatMode != Player.REPEAT_MODE_OFF
+                                         val isRepeatActive = shownRepeat != Player.REPEAT_MODE_OFF
                                          Icon(
                                              imageVector = repeatIcon,
                                              contentDescription = "Repeat",
@@ -1128,7 +1140,7 @@ fun PlayerScreen(
                                      }
 
                                       // Shuffle Button (Far Right)
-                                      val isShuffle = viewModel?.isShuffleActive?.value ?: shuffleEnabled
+                                      val isShuffle = pcModes?.first ?: viewModel?.isShuffleActive?.value ?: shuffleEnabled
                                       IconButton(
                                           onClick = {
                                               if (viewModel != null) {
@@ -1180,7 +1192,7 @@ fun PlayerScreen(
                          isDragging = false
                          if (playerState.duration > 0) {
                              val newPos = (sliderPosition * playerState.duration).toLong()
-                             player.seekTo(newPos)
+                             if (!com.kevshupp.kevmusicplayer.data.remote.PcRemote.interceptSeek(newPos)) player.seekTo(newPos)
                          }
                      },
                      colors = SliderDefaults.colors(
@@ -1313,7 +1325,7 @@ fun PlayerScreen(
              }
 
              // Sonando en un PC ("Sonar en este PC" de KevMusic Desktop): aviso con "Traer aquí"
-             val pcPlayback by com.kevshupp.kevmusicplayer.data.remote.RemoteControlServer.pcPlayback.collectAsState()
+             val pcPlayback by com.kevshupp.kevmusicplayer.data.remote.PcRemote.nowPlaying.collectAsState(com.kevshupp.kevmusicplayer.data.remote.RemoteControlServer.pcPlayback.value)
              pcPlayback?.let { pc ->
                  Row(
                      modifier = Modifier
@@ -1328,10 +1340,17 @@ fun PlayerScreen(
                      Spacer(Modifier.width(10.dp))
                      Column(Modifier.weight(1f)) {
                          Text(
-                             (if (pc.playing) "Sonando en " else "En pausa en ") + pc.pc,
-                             color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1
+                             if (pc.playing) "Sonando en" else "En pausa en",
+                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f), fontSize = 12.sp, maxLines = 1
                          )
-                         if (pc.title.isNotBlank()) Text(
+                         Text(
+                             pc.pc,
+                             color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1,
+                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                         )
+                         // La canción solo si el reproductor muestra otra (p. ej. no está en este teléfono)
+                         val shown = playerState.currentSong?.mediaMetadata?.title?.toString()
+                         if (pc.title.isNotBlank() && !com.kevshupp.kevmusicplayer.data.remote.PcRemote.matches(shown)) Text(
                              pc.title + if (pc.artist.isNotBlank()) " · ${pc.artist}" else "",
                              color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f), fontSize = 12.sp, maxLines = 1,
                              overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
@@ -1545,7 +1564,7 @@ fun PlayerScreen(
                     // Guardar cola
                     item { MoreOptionRow(Icons.Rounded.BookmarkAdd, "Guardar cola como lista") { showMoreOptions = false; showSaveQueueDialog = true } }
                     // Limpiar cola
-                    item { MoreOptionRow(Icons.AutoMirrored.Rounded.QueueMusic, "Limpiar cola") { showMoreOptions = false; player.clearMediaItems() } }
+                    item { MoreOptionRow(Icons.AutoMirrored.Rounded.QueueMusic, "Limpiar cola") { showMoreOptions = false; player.clearMediaItems(); com.kevshupp.kevmusicplayer.data.remote.PcRemote.cleared() } }
                     item { HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 6.dp)) }
                     // Editar
                     // Editor de etiquetas
@@ -1745,9 +1764,27 @@ fun PlayerScreen(
                     val queueListState = rememberLazyListState()
 
                     LaunchedEffect(showQueueSheet, playerState.currentMediaItemIndex) {
-                        if (showQueueSheet && playerState.currentMediaItemIndex in queueSongs.indices) {
+                        // Sin saltar a la actual mientras el usuario mueve la lista
+                        if (showQueueSheet && !queueListState.isScrollInProgress && playerState.currentMediaItemIndex in queueSongs.indices) {
                             val targetIndex = (playerState.currentMediaItemIndex - 1).coerceAtLeast(0)
                             queueListState.scrollToItem(targetIndex)
+                        }
+                    }
+
+                    // Lo que la lista no usa del gesto no pasa a la hoja: se lo disputaban y a veces no deslizaba.
+                    // La hoja se cierra arrastrando su cabecera.
+                    val keepScrollInList = remember {
+                        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                            override fun onPostScroll(
+                                consumed: androidx.compose.ui.geometry.Offset,
+                                available: androidx.compose.ui.geometry.Offset,
+                                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource
+                            ) = available
+
+                            override suspend fun onPostFling(
+                                consumed: androidx.compose.ui.unit.Velocity,
+                                available: androidx.compose.ui.unit.Velocity
+                            ) = available
                         }
                     }
 
@@ -1858,6 +1895,7 @@ fun PlayerScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(max = 480.dp)
+                                .nestedScroll(keepScrollInList)
                         ) {
                             itemsIndexed(
                                 items = queueSongs,
@@ -1882,7 +1920,7 @@ fun PlayerScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
-                                            player?.seekToDefaultPosition(index)
+                                            if (player?.let { com.kevshupp.kevmusicplayer.data.remote.PcRemote.interceptJump(it, index) } != true) player?.seekToDefaultPosition(index)
                                         }
                                 ) {
                                     Row(

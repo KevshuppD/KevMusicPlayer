@@ -1,5 +1,6 @@
 package com.kevshupp.kevmusicplayer.data.telegram
 
+import kotlinx.coroutines.flow.onEach
 import android.content.Context
 import android.os.Build
 import com.kevshupp.kevmusicplayer.BuildConfig
@@ -379,6 +380,7 @@ object TelegramMusicClient {
                 withTimeout(REPLY_TIMEOUT_MS) {
                     c.newMessageUpdates
                         .filter { it.message.chatId == chatId && !it.message.isOutgoing }
+                        .onEach { failIfUnavailable(it.message.content) }
                         .mapNotNull { audioOf(it.message.content) }
                         .first { track.durationSec <= 0 || it.duration <= 0 || abs(it.duration - track.durationSec) <= 5 }
                 }
@@ -414,6 +416,7 @@ object TelegramMusicClient {
                 withTimeout(REPLY_TIMEOUT_MS) {
                     c.newMessageUpdates
                         .filter { it.message.chatId == chatId && !it.message.isOutgoing }
+                        .onEach { failIfUnavailable(it.message.content) }
                         .mapNotNull { u -> resultButtons(u.message.replyMarkup)?.let { u.message.id to it } }
                         .first()
                 }
@@ -429,6 +432,7 @@ object TelegramMusicClient {
                 withTimeout(REPLY_TIMEOUT_MS) {
                     c.newMessageUpdates
                         .filter { it.message.chatId == chatId && !it.message.isOutgoing }
+                        .onEach { failIfUnavailable(it.message.content) }
                         .mapNotNull { audioOf(it.message.content) }
                         .first()
                 }
@@ -452,6 +456,7 @@ object TelegramMusicClient {
                 withTimeout(REPLY_TIMEOUT_MS) {
                     c.newMessageUpdates
                         .filter { it.message.chatId == chatId && !it.message.isOutgoing }
+                        .onEach { failIfUnavailable(it.message.content) }
                         .mapNotNull { u -> soundCloudButton(u.message.replyMarkup)?.let { u.message.id to it } }
                         .first()
                 }
@@ -482,6 +487,7 @@ object TelegramMusicClient {
                 withTimeout(REPLY_TIMEOUT_MS) {
                     c.newMessageUpdates
                         .filter { it.message.chatId == chatId && !it.message.isOutgoing }
+                        .onEach { failIfUnavailable(it.message.content) }
                         .mapNotNull { audioOf(it.message.content) }
                         .first()
                 }
@@ -490,6 +496,13 @@ object TelegramMusicClient {
             reply.await()
         }
         download(c, received, onProgress)
+    }
+
+    /** El bot contesta con texto cuando Deezer le falla: se avisa al momento en vez de esperar un audio. */
+    private fun failIfUnavailable(content: MessageContent) {
+        if (content is MessageText && content.text.text.contains("temporarily unavailable", ignoreCase = true)) {
+            throw java.io.IOException("El bot dice que Deezer no está disponible ahora, inténtalo más tarde")
+        }
     }
 
     private fun soundCloudButton(markup: ReplyMarkup?): InlineKeyboardButton? =

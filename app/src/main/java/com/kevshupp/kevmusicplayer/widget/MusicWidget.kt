@@ -253,7 +253,9 @@ class PlayPauseCallback : ActionCallback {
                 val appContext = context.applicationContext
                 val sessionToken = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
                 val controller = MediaController.Builder(appContext, sessionToken).buildAsync().await()
-                if (controller.isPlaying) {
+                if (com.kevshupp.kevmusicplayer.data.remote.PcRemote.interceptToggle()) {
+                    // Sonando en un PC: la orden ya salió para allá
+                } else if (controller.isPlaying) {
                     controller.pause()
                 } else {
                     controller.play()

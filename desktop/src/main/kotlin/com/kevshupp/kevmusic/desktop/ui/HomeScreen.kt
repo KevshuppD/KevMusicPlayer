@@ -46,7 +46,8 @@ fun HomeScreen(
     onOpenArtist: (String) -> Unit,
     onOpenHistory: () -> Unit,
     onOpenNew: () -> Unit,
-    onOpenSettings: () -> Unit = {}
+    onOpenSettings: () -> Unit = {},
+    onOpenOnline: (com.kevshupp.kevmusic.desktop.OnlineCollection) -> Unit = {}
 ) {
     val client = LocalClient.current
     val recent = remember(lib) { lib.songs.filter { it.lastPlayed > 0 }.sortedByDescending { it.lastPlayed }.take(20) }
@@ -72,6 +73,16 @@ fun HomeScreen(
         else -> "Buenas noches"
     }
 
+    // Deezer directo: si falla (sin red) la fila no sale
+    val releases by produceState(emptyList<com.kevshupp.kevmusic.desktop.OnlineCollection>(), lib.songs.size) {
+        value = runCatching { com.kevshupp.kevmusic.desktop.DeezerBrowse.newReleases(lib.songs) }.getOrDefault(emptyList())
+    }
+    val charts by produceState(emptyList<com.kevshupp.kevmusic.desktop.OnlineCollection>(), Unit) {
+        value = runCatching { com.kevshupp.kevmusic.desktop.DeezerBrowse.charts() }.getOrDefault(emptyList())
+    }
+    val discovery by produceState(emptyList<com.kevshupp.kevmusic.desktop.DzTrack>(), lib.songs.size) {
+        value = runCatching { com.kevshupp.kevmusic.desktop.DeezerBrowse.discovery(lib.songs) }.getOrDefault(emptyList())
+    }
     val scroll = rememberScrollState()
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(end = 12.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(26.dp)) {
@@ -100,20 +111,43 @@ fun HomeScreen(
             }
 
             SongShelf("Escuchado recientemente", "Aquí aparecerán tus últimas reproducciones", recent, currentId)
-            if (mixes.isNotEmpty() || smart.isNotEmpty()) {
+            listOf("Novedades de tus artistas" to releases, "Rankings" to charts).forEach { (title, list) ->
+                if (list.isNotEmpty()) Column {
+                    ShelfTitle(title)
+                    HorizontalShelf(list) { c ->
+                        Column(Modifier.width(160.dp).clip(RoundedCornerShape(16.dp)).clickable { onOpenOnline(c) }.padding(8.dp)) {
+                            UrlImage(c.album.cover, 144.dp, corner = 14.dp)
+                            Spacer(Modifier.height(8.dp))
+                            Text(c.album.title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(c.album.artist, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+            if (mixes.isNotEmpty() || smart.isNotEmpty() || discovery.isNotEmpty()) {
                 Column {
                     ShelfTitle("Hecho para ti")
-                    val cards = mixes.map { Triple(it.title, it.subtitle, it.songs) to { client.playSongs(it.songs.map { s -> s.id }) } } +
-                        smart.map { pl ->
-                            Triple(pl.name, "Lista inteligente · ${pl.songIds.size}", pl.songIds.mapNotNull { lib.byId[it] }) to { onOpenPlaylist(pl.name) }
+                    val cards = buildList {
+                        discovery.firstOrNull()?.let { first ->
+                            val collection = com.kevshupp.kevmusic.desktop.OnlineCollection(
+                                com.kevshupp.kevmusic.desktop.DzAlbum(0, "Descubrimiento semanal", "Nuevo cada lunes", first.cover, discovery.size, "discovery", "", 0)
+                            )
+                            add(MadeCard("Descubrimiento", "Nuevo cada lunes", { UrlImage(first.cover, 144.dp, corner = 14.dp) }) { onOpenOnline(collection) })
                         }
-                    HorizontalShelf(cards) { (info, open) ->
-                        val (title, subtitle, songs) = info
-                        Column(Modifier.width(160.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = open).padding(8.dp)) {
-                            Mosaic(songs, 144.dp, seed = title)
+                        mixes.forEach { mix ->
+                            add(MadeCard(mix.title, mix.subtitle, { Mosaic(mix.songs, 144.dp, seed = mix.title) }) { client.playSongs(mix.songs.map { it.id }) })
+                        }
+                        smart.forEach { pl ->
+                            val songs = pl.songIds.mapNotNull { lib.byId[it] }
+                            add(MadeCard(pl.name, "Lista inteligente · ${pl.songIds.size}", { Mosaic(songs, 144.dp, seed = pl.name) }) { onOpenPlaylist(pl.name) })
+                        }
+                    }
+                    HorizontalShelf(cards) { card ->
+                        Column(Modifier.width(160.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = card.open).padding(8.dp)) {
+                            card.art()
                             Spacer(Modifier.height(8.dp))
-                            Text(title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(card.title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(card.subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -142,6 +176,8 @@ fun HomeScreen(
         VerticalScrollbar(rememberScrollbarAdapter(scroll), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
     }
 }
+
+private class MadeCard(val title: String, val subtitle: String, val art: @Composable () -> Unit, val open: () -> Unit)
 
 @Composable
 private fun QuickCard(title: String, subtitle: String, icon: ImageVector, from: Color, to: Color, modifier: Modifier, onClick: () -> Unit) {

@@ -627,6 +627,17 @@ internal fun setId3Year(tag: com.mpatric.mp3agic.ID3v2, year: String) {
     setId3Text(tag, "TDRC", year)
 }
 
+/**
+ * Título, artista y álbum. No usar los atajos de mp3agic (`tag.title = …`): con un carácter fuera de Latin-1 ("’")
+ * escriben UTF-16BE con BOM, y Android leía el título como "ï»¿Youâ€™re".
+ */
+internal fun setId3Names(tag: com.mpatric.mp3agic.ID3v2, title: String?, artist: String?, album: String?) {
+    val old = tag.obseleteFormat
+    if (!title.isNullOrBlank()) setId3Text(tag, if (old) "TT2" else "TIT2", title)
+    if (!artist.isNullOrBlank()) setId3Text(tag, if (old) "TP1" else "TPE1", artist)
+    if (!album.isNullOrBlank()) setId3Text(tag, if (old) "TAL" else "TALB", album)
+}
+
 private fun setId3Text(tag: com.mpatric.mp3agic.ID3v2, id: String, text: String) {
     val latin = text.all { it.code < 256 }
     // Primer byte: codificación (0 = ISO-8859-1, 1 = UTF-16 con BOM)
@@ -693,9 +704,7 @@ fun writeMp3TagsWithMp3Agic(
             newTag
         }
 
-        if (!title.isNullOrBlank()) id3v2Tag.title = title
-        if (!artist.isNullOrBlank()) id3v2Tag.artist = artist
-        if (!album.isNullOrBlank()) id3v2Tag.album = album
+        setId3Names(id3v2Tag, title, artist, album)
         if (!genre.isNullOrBlank()) setId3Genre(id3v2Tag, genre)
 
         if (!year.isNullOrBlank()) setId3Year(id3v2Tag, year)

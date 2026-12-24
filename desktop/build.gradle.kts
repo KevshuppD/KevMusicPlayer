@@ -119,6 +119,8 @@ compose.desktop {
         runtimeJdk?.let { javaHome = it }
         // Para fijar WM_CLASS (ver setWmClass() en Main.kt) y que Cinnamon asocie la ventana con su lanzador
         jvmArgs += listOf("--add-opens", "java.desktop/sun.awt.X11=ALL-UNNAMED")
+        // Sin tope, Java puede quedarse hasta con un cuarto de la RAM
+        jvmArgs += "-Xmx512m"
         nativeDistributions {
             // appResources/windows-x64/libmpv-2.dll la descarga desktop-release.yml antes de empaquetar el .msi
             appResourcesRootDir.set(project.layout.projectDirectory.dir("appResources"))
@@ -127,7 +129,7 @@ compose.desktop {
             packageVersion = project.version.toString()
             description = "Control remoto de escritorio para KevMusicPlayer"
             vendor = "kevshupp"
-            modules("java.naming", "jdk.unsupported", "jdk.security.auth", "jdk.net", "java.logging")
+            modules("java.naming", "jdk.unsupported", "jdk.security.auth", "jdk.net", "jdk.httpserver", "java.logging")
             linux {
                 iconFile.set(project.file("src/main/resources/icon.png"))
                 menuGroup = "AudioVideo"

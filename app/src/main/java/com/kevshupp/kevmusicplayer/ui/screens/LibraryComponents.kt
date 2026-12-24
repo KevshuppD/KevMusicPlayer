@@ -848,8 +848,10 @@ fun rememberPlayerState(player: Player?): PlayerStateInfo {
     // Mientras se transmite, lo que suena es la TV
     val castState by com.kevshupp.kevmusicplayer.data.cast.CastController.state.collectAsState()
     // Y mientras suena en un PC (KevMusic Desktop), lo que suena allí
-    val pcPlayback by com.kevshupp.kevmusicplayer.data.remote.RemoteControlServer.pcPlayback.collectAsState()
-    LaunchedEffect(player, castState, pcPlayback) { player?.let { state.syncFrom(it) } }
+    // Se recoge sin leerlo en composición: cada aviso del PC redibujaba a quien usa este estado
+    LaunchedEffect(player, castState) {
+        com.kevshupp.kevmusicplayer.data.remote.RemoteControlServer.pcPlayback.collect { player?.let { state.syncFrom(it) } }
+    }
 
     val isPlaying = state.isPlaying
     LaunchedEffect(player, isPlaying) {

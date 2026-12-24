@@ -44,6 +44,13 @@ object Settings {
     /** Carpetas de música del PC para el modo local; vacía = la carpeta de música del usuario. */
     var localFolders by mutableStateOf<List<String>>(emptyList())
 
+    /** Audio de "Este PC" (ver [com.kevshupp.kevmusic.desktop.local.Mpv.applyEffects]). Ganancias en dB. */
+    var eqEnabled by mutableStateOf(false)
+    var eqBands by mutableStateOf(listOf(0, 0, 0, 0, 0))
+    var bassBoost by mutableStateOf(0)
+    var surround by mutableStateOf(false)
+    var normalizeVolume by mutableStateOf(true)
+
     /** Contador de cuadros por segundo de Skiko en una esquina de la ventana (para medir la fluidez). */
     var showFps by mutableStateOf(false)
 
@@ -72,6 +79,11 @@ object Settings {
             odTelegram = j.optBoolean("odTelegram", true)
             odYoutube = j.optBoolean("odYoutube", true)
             localFolders = j.optJSONArray("localFolders")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
+            eqEnabled = j.optBoolean("eqEnabled", false)
+            eqBands = j.optJSONArray("eqBands")?.let { a -> (0 until a.length()).map { a.getInt(it) } } ?: listOf(0, 0, 0, 0, 0)
+            bassBoost = j.optInt("bassBoost", 0).coerceIn(0, 12)
+            surround = j.optBoolean("surround", false)
+            normalizeVolume = j.optBoolean("normalizeVolume", true)
             renderer = j.optString("renderer", RENDER_AUTO).takeIf { it in setOf(RENDER_AUTO, RENDER_HARDWARE, RENDER_SOFTWARE) } ?: RENDER_AUTO
         }
     }
@@ -83,7 +95,7 @@ object Settings {
                 JSONObject().put("theme", theme).put("showTranslation", showTranslation).put("lyricsSize", lyricsSize)
                     .put("autoCheckUpdates", autoCheckUpdates).put("hdGridArt", hdGridArt).put("closeAction", closeAction)
                     .put("renderer", renderer).put("showFps", showFps).put("startWithSystem", startWithSystem)
-                    .put("playOnPc", playOnPc).put("telegramBot", telegramBot).put("odTelegram", odTelegram).put("odYoutube", odYoutube).put("localFolders", org.json.JSONArray(localFolders)).toString(2)
+                    .put("playOnPc", playOnPc).put("telegramBot", telegramBot).put("odTelegram", odTelegram).put("odYoutube", odYoutube).put("eqEnabled", eqEnabled).put("eqBands", org.json.JSONArray(eqBands)).put("bassBoost", bassBoost).put("surround", surround).put("normalizeVolume", normalizeVolume).put("localFolders", org.json.JSONArray(localFolders)).toString(2)
             )
         }
     }

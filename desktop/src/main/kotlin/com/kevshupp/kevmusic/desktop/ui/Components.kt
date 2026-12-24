@@ -95,7 +95,7 @@ fun AlbumArt(songId: Long?, size: Dp, small: Boolean = true, corner: Dp = 8.dp, 
     ) {
         val b = bitmap
         if (b != null) {
-            Image(b, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Image(b, contentDescription = null, contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium, modifier = Modifier.fillMaxSize())
         } else {
             Icon(Icons.Rounded.MusicNote, null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(size * 0.45f))
         }

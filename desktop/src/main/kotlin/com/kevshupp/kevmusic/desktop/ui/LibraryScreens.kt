@@ -133,10 +133,15 @@ fun SongsScreen(lib: Library, currentId: Long?) {
         // Como en el teléfono: al buscar, debajo de lo local, lo que no tienes en Deezer para escucharlo bajo
         // demanda o descargarlo (lo busca el teléfono, 600 ms después de la última tecla)
         val telegram by client.telegram.collectAsState()
-        val online by produceState<DzResult?>(null, query, telegram.ready) {
+        val onPc by client.onPc.collectAsState()
+        val status by client.status.collectAsState()
+        val canPlayHere = onPc || status !is com.kevshupp.kevmusic.desktop.ConnStatus.Connected
+        val canOnline = if (canPlayHere) telegram.ready || com.kevshupp.kevmusic.desktop.Settings.odYoutube
+        else telegram.ready && client.phoneProtocol >= 5
+        val online by produceState<DzResult?>(null, query, canOnline) {
             value = null
             val q = query.trim()
-            if (q.length < 2 || !telegram.ready || client.phoneProtocol < 5) return@produceState
+            if (q.length < 2 || !canOnline) return@produceState
             kotlinx.coroutines.delay(600)
             value = client.tgSearch(q, "tracks")
         }
@@ -144,8 +149,10 @@ fun SongsScreen(lib: Library, currentId: Long?) {
         val statusById = remember(downloads) { downloads.associateBy { it.track.id } }
         SongList(songs, currentId, numbered = false, footer = {
             val r = online
-            val extra = r?.tracks?.filter { !it.owned }.orEmpty()
-            if (query.isNotBlank() && telegram.ready && client.phoneProtocol >= 5) {
+            // El PC no sabe cuáles tienes: se quitan las que ya salen arriba
+            val mine = songs.mapTo(HashSet()) { com.kevshupp.kevmusic.desktop.CloudSession.songKey(it.artist, it.title) }
+            val extra = r?.tracks?.filter { !it.owned && com.kevshupp.kevmusic.desktop.CloudSession.songKey(it.artist, it.title) !in mine }.orEmpty()
+            if (query.isNotBlank() && canOnline) {
                 item(key = "od-title") {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp)) {
                         Icon(Icons.Rounded.Cloud, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))

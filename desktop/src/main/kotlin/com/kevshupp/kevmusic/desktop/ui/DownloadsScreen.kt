@@ -110,6 +110,22 @@ private fun TelegramDownloads() {
     val active = downloads.count { it.status != DlStatus.Done && it.status != DlStatus.Failed }
 
     Column(Modifier.fillMaxSize()) {
+        // Sin teléfono, la sesión de Telegram del PC se inicia aquí mismo
+        val status by client.status.collectAsState()
+        val tgPc by com.kevshupp.kevmusic.desktop.TelegramPc.state.collectAsState()
+        val phoneOff = status !is com.kevshupp.kevmusic.desktop.ConnStatus.Connected
+        if (phoneOff && com.kevshupp.kevmusic.desktop.TelegramPc.configured && tgPc != com.kevshupp.kevmusic.desktop.TgState.Ready &&
+            !com.kevshupp.kevmusic.desktop.TelegramPc.hasSession
+        ) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.padding(20.dp).widthIn(max = 560.dp)) {
+                    Text("Para descargar desde este PC, entra en tu cuenta de Telegram: escribe tu número y luego el código que te llega.")
+                    Spacer(Modifier.height(10.dp))
+                    TelegramLogin()
+                }
+            }
+            return@Column
+        }
         if (!tg.ready) {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp)) {
                 Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -197,7 +213,7 @@ fun UrlImage(url: String, size: Dp, corner: Dp = 8.dp, round: Boolean = false) {
         contentAlignment = Alignment.Center
     ) {
         val b = bitmap
-        if (b != null) Image(b, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        if (b != null) Image(b, null, contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium, modifier = Modifier.fillMaxSize())
         else Icon(if (round) Icons.Rounded.Person else Icons.Rounded.Album, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(size * 0.45f))
     }
 }
@@ -224,8 +240,8 @@ internal fun TrackRow(track: DzTrack, item: DownloadItem?) {
         // Reproducir: desde la biblioteca si ya la tienes; si no, bajo demanda en el teléfono
         // Bajo demanda pide por enlace de Deezer: una fila de SoundCloud solo se puede descargar
         val fromSoundCloud = track.link.startsWith("soundcloud:")
-        Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).clickable(enabled = !fromSoundCloud || track.localId > 0) {
-            if (track.localId > 0) client.playSongs(listOf(track.localId)) else client.playOnDemand(track)
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).clickable(enabled = !fromSoundCloud || track.localId != 0L) {
+            if (track.localId != 0L) client.playSongs(listOf(track.localId)) else client.playOnDemand(track)
         }, contentAlignment = Alignment.Center) {
             UrlImage(track.cover, 44.dp)
             Icon(Icons.Rounded.PlayArrow, "Reproducir", tint = Color.White,

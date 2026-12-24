@@ -785,9 +785,9 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
                         val merged = if (existing != null && existing.dateModified == file.dateModified) {
                             // File has not been modified on disk. Preserve user's database metadata edits!
                             file.copy(
-                                title = existing.title,
-                                artist = existing.artist,
-                                album = existing.album,
+                                title = com.kevshupp.kevmusicplayer.data.TagText.repair(existing.title),
+                                artist = com.kevshupp.kevmusicplayer.data.TagText.repair(existing.artist),
+                                album = com.kevshupp.kevmusicplayer.data.TagText.repair(existing.album),
                                 genre = existing.genre,
                                 year = existing.year,
                                 lyrics = existing.lyrics,
@@ -814,11 +814,11 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
                                         val tag = audioFile.tag
                                         if (tag != null) {
                                             val t = tag.getFirst(org.jaudiotagger.tag.FieldKey.TITLE)
-                                            if (!t.isNullOrBlank()) finalTitle = t
+                                            if (!t.isNullOrBlank()) finalTitle = com.kevshupp.kevmusicplayer.data.TagText.repair(t)
                                             val a = tag.getFirst(org.jaudiotagger.tag.FieldKey.ARTIST)
-                                            if (!a.isNullOrBlank()) finalArtist = a
+                                            if (!a.isNullOrBlank()) finalArtist = com.kevshupp.kevmusicplayer.data.TagText.repair(a)
                                             val al = tag.getFirst(org.jaudiotagger.tag.FieldKey.ALBUM)
-                                            if (!al.isNullOrBlank()) finalAlbum = al
+                                            if (!al.isNullOrBlank()) finalAlbum = com.kevshupp.kevmusicplayer.data.TagText.repair(al)
                                             val g = tag.getFirst(org.jaudiotagger.tag.FieldKey.GENRE)
                                             if (!g.isNullOrBlank()) finalGenre = g
                                             val y = tag.getFirst(org.jaudiotagger.tag.FieldKey.YEAR)
@@ -1190,6 +1190,7 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun toggleShuffle() {
+        if (com.kevshupp.kevmusicplayer.data.remote.PcRemote.interceptShuffle()) return
         val b = browser.value ?: return
         val newShuffle = !isShuffleActive.value
         isShuffleActive.value = newShuffle
@@ -2055,6 +2056,7 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
 
     /** Quita de la cola las canciones que se van a borrar; si se quita la que suena, ExoPlayer pasa solo a la siguiente. */
     private fun removeFromLiveQueue(ids: Set<String>) {
+        localAudioFiles.filter { it.id.toString() in ids }.forEach { com.kevshupp.kevmusicplayer.data.remote.PcRemote.deleted(it.title, it.artist) }
         val b = browser.value ?: return
         for (i in b.mediaItemCount - 1 downTo 0) {
             if (b.getMediaItemAt(i).mediaId in ids) b.removeMediaItem(i)

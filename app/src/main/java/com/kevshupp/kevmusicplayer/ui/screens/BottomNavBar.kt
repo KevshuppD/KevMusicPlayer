@@ -47,7 +47,9 @@ fun BottomNavBar(
     val disableAnimations = LocalDisableAnimations.current
     val enableTransparency = LocalNavBarTransparencyEnabled.current
     val playerState = if (player != null) rememberPlayerState(player) else null
-    val hasCurrentSong = playerState?.currentSong != null
+    // Lo que suena en un PC se muestra aunque el teléfono no tenga nada cargado
+    val pcPlayback by com.kevshupp.kevmusicplayer.data.remote.PcRemote.nowPlaying.collectAsState(com.kevshupp.kevmusicplayer.data.remote.RemoteControlServer.pcPlayback.value)
+    val hasCurrentSong = playerState?.currentSong != null || pcPlayback != null
 
     Surface(
         modifier = modifier
@@ -77,9 +79,13 @@ fun BottomNavBar(
                     exit = if (disableAnimations) ExitTransition.None else (shrinkVertically(tween(250)) + fadeOut(tween(200)))
                 ) {
                     val metadata = playerState.currentSong?.mediaMetadata
-                    val title = metadata?.title?.toString() ?: "Unknown Song"
-                    val artist = metadata?.artist?.toString() ?: "Unknown Artist"
-                    val currentSongId = playerState.currentSong?.mediaId
+                    // La del PC, si la del teléfono no es la misma (no está en este teléfono o aún se está cargando)
+                    val onlyOnPc = pcPlayback?.takeUnless {
+                        com.kevshupp.kevmusicplayer.data.remote.PcRemote.matches(metadata?.title?.toString())
+                    }
+                    val title = onlyOnPc?.title ?: metadata?.title?.toString() ?: "Unknown Song"
+                    val artist = onlyOnPc?.artist ?: metadata?.artist?.toString() ?: "Unknown Artist"
+                    val currentSongId = if (onlyOnPc != null) null else playerState.currentSong?.mediaId
                     val currentSongUriString = remember(currentSongId) {
                         currentSongId?.let { "content://media/external/audio/media/$it" }
                     }
@@ -188,7 +194,7 @@ fun BottomNavBar(
 
                                     // Skip Next Button
                                     IconButton(
-                                        onClick = { player.seekToNext() },
+                                        onClick = { if (!com.kevshupp.kevmusicplayer.data.remote.PcRemote.interceptSkip(true)) player.seekToNext() },
                                         modifier = Modifier.size(36.dp)
                                     ) {
                                         Icon(

@@ -33,19 +33,7 @@ object OnDemand {
         dir.mkdirs()
         val reasons = mutableListOf<String>()
 
-        val fromPhone = File(dir, "${song.id}.audio")
-        if (client.downloadFromPhone(song.id, fromPhone)) return Result.success(done(fromPhone))
-
-        if (Settings.odTelegram && TelegramPc.ready) {
-            runCatching {
-                val dz = deezerTrack(song) ?: throw NoSuchElementException("no está en Deezer")
-                val got = TelegramPc.request(dz.first, dz.second)
-                val dest = File(dir, "${song.id}.${got.extension.ifBlank { "mp3" }}")
-                got.copyTo(dest, overwrite = true)
-                got.delete()
-                return Result.success(done(dest))
-            }.onFailure { reasons += "Telegram: ${it.message}" }
-        } else if (Settings.odTelegram) reasons += "Telegram sin sesión en el PC"
+        fromBetterSource(client, song, reasons)?.let { return Result.success(it) }
 
         if (Settings.odYoutube) {
             runCatching {
@@ -61,7 +49,7 @@ object OnDemand {
                     ?: own.firstOrNull { YtMusic.sameText(it.title, song.title) && song.duration <= 0 }
                     ?: throw NoSuchElementException("no se encontró")
                 val got = YtMusic.download(pick) {}
-                val dest = File(dir, "${song.id}.m4a")
+                val dest = File(dir, "${song.id}.yt.m4a")
                 got.copyTo(dest, overwrite = true)
                 got.delete()
                 return Result.success(done(dest))
@@ -70,7 +58,63 @@ object OnDemand {
         Result.failure(Exception(if (reasons.isEmpty()) "Conecta el teléfono o activa una fuente bajo demanda en Ajustes" else reasons.joinToString(" · ")))
     }
 
-    fun cached(id: Long): File? = dir.listFiles { f -> f.name.substringBefore('.') == id.toString() && !f.name.endsWith(".part") && f.length() > 0 }?.firstOrNull()
+    /** El archivo guardado de la canción; si hay dos (mientras se mejora), el que no es de YouTube. */
+    fun cached(id: Long): File? = dir.listFiles { f -> f.name.substringBefore('.') == id.toString() && !f.name.endsWith(".part") && f.length() > 0 }
+        ?.minByOrNull { if (fromYoutube(it)) 1 else 0 }
+
+    // `<id>.yt.m4a`, o `<id>.m4a` de versiones anteriores (el teléfono guarda `.audio` y Telegram `.mp3`/`.flac`/`.tg.m4a`)
+    private fun fromYoutube(f: File) = f.name.endsWith(".yt.m4a") || (f.extension == "m4a" && f.name.count { it == '.' } == 1)
+
+    /** Del teléfono (archivo original) o, si no, de Telegram; null si ninguno la da (el motivo, en [reasons]). */
+    private suspend fun fromBetterSource(client: RemoteClient, song: Song, reasons: MutableList<String>): File? {
+        dir.mkdirs()
+        val fromPhone = File(dir, "${song.id}.audio")
+        if (client.downloadFromPhone(song.id, fromPhone)) return done(fromPhone)
+        if (!Settings.odTelegram) return null
+        if (!TelegramPc.ready) { reasons += "Telegram sin sesión en el PC"; return null }
+        return runCatching {
+            val dz = deezerTrack(song) ?: throw NoSuchElementException("no está en Deezer")
+            val got = TelegramPc.request(dz.first, dz.second)
+            val ext = got.extension.ifBlank { "mp3" }.let { if (it == "m4a") "tg.m4a" else it }
+            val dest = File(dir, "${song.id}.$ext")
+            val part = File(dir, "${dest.name}.part")
+            got.copyTo(part, overwrite = true)
+            got.delete()
+            check(part.renameTo(dest)) { "no se pudo guardar" }
+            done(dest)
+        }.getOrElse { reasons += "Telegram: ${it.message}"; null }
+    }
+
+    // ---------- Mejora de calidad ----------
+
+    private val upgrading = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** Las que ya se intentaron sin éxito en esta apertura (no están en Deezer o el bot no las tiene). */
+    private val notBetter = ConcurrentHashMap.newKeySet<Long>()
+
+    /**
+     * Cambia, de una en una, lo que se bajó de YouTube por el archivo del teléfono o de Telegram. Se llama al
+     * cambiar la biblioteca o las fuentes; sin nada que mejorar no hace nada.
+     */
+    suspend fun upgrade(client: RemoteClient, phoneOnline: Boolean) {
+        if (!phoneOnline && !(Settings.odTelegram && TelegramPc.ready)) return
+        if (!upgrading.compareAndSet(false, true)) return
+        try {
+            var count = 0
+            while (true) {
+                val (file, song) = dir.listFiles().orEmpty().filter(::fromYoutube).firstNotNullOfOrNull { f ->
+                    val id = f.name.substringBefore('.').toLongOrNull()?.takeIf { it !in notBetter }
+                    id?.let { client.songById(it) }?.let { f to it }
+                } ?: break
+                if (fromBetterSource(client, song, mutableListOf()) != null) { file.delete(); count++ }
+                else notBetter += song.id
+                // Sin prisa: el bot limita las peticiones seguidas
+                kotlinx.coroutines.delay(5000)
+            }
+            if (count > 0) client.showNotice(if (count == 1) "1 canción mejorada de calidad" else "$count canciones mejoradas de calidad")
+        } finally {
+            upgrading.set(false)
+        }
+    }
 
     private fun done(f: File): File {
         trim()

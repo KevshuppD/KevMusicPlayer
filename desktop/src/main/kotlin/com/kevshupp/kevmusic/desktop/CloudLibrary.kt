@@ -68,6 +68,20 @@ object CloudLibrary {
         }
     }
 
+    /** Refleja al momento un cambio de lista hecho desde el PC; [keys] null = lista eliminada. */
+    fun editPlaylist(name: String, keys: (List<String>) -> List<String>?) {
+        val lib = _library.value ?: return
+        val old = lib.playlists.firstOrNull { it.name == name }
+        val next = keys(old?.keys.orEmpty())
+        val byKey = lib.songs.groupBy { CloudSession.songKey(it.artist, it.title) }
+        val changed = next?.let { Playlist(name, it.mapNotNull { k -> byKey[k]?.firstOrNull()?.id }, keys = it) }
+        val lists = if (old == null) lib.playlists + listOfNotNull(changed) else lib.playlists.mapNotNull { if (it.name == name) changed else it }
+        val updated = lib.copy(playlists = lists)
+        _library.value = updated
+        val uid = CloudSession.uid ?: return
+        scope.launch { runCatching { cacheFile.writeText(toJson(uid, updated).toString()) } }
+    }
+
     private suspend fun loadSongs(): List<Song>? {
         val doc = CloudSession.getDocument("backups/latest") ?: return null
         val gz = doc.optJSONObject("fields")?.optJSONObject("payloadGzip")?.optString("stringValue").orEmpty()
@@ -98,10 +112,8 @@ object CloudLibrary {
                     val name = f.optJSONObject("name")?.optString("stringValue").orEmpty()
                     if (name.isEmpty()) continue
                     val keys = f.optJSONObject("songs")?.optJSONObject("arrayValue")?.optJSONArray("values")
-                    val ids = (0 until (keys?.length() ?: 0)).mapNotNull { k ->
-                        byKey[keys!!.getJSONObject(k).optString("stringValue")]?.firstOrNull()?.id
-                    }.distinct()
-                    out += Playlist(name, ids)
+                    val all = (0 until (keys?.length() ?: 0)).map { keys!!.getJSONObject(it).optString("stringValue") }
+                    out += Playlist(name, all.mapNotNull { byKey[it]?.firstOrNull()?.id }.distinct(), keys = all)
                 }
             }
             pageToken = page.optString("nextPageToken").ifEmpty { null }
@@ -118,7 +130,7 @@ object CloudLibrary {
                     .put("plays", s.plays).put("added", s.added).put("last", s.lastPlayed))
             }
         })
-        .put("playlists", JSONArray().apply { lib.playlists.forEach { p -> put(JSONObject().put("name", p.name).put("ids", JSONArray(p.songIds))) } })
+        .put("playlists", JSONArray().apply { lib.playlists.forEach { p -> put(JSONObject().put("name", p.name).put("ids", JSONArray(p.songIds)).put("keys", JSONArray(p.keys))) } })
 
     private fun fromJson(j: JSONObject): Library {
         val arr = j.getJSONArray("songs")
@@ -128,7 +140,8 @@ object CloudLibrary {
         }
         val pls = j.optJSONArray("playlists") ?: JSONArray()
         val playlists = (0 until pls.length()).map { pls.getJSONObject(it) }.map { o ->
-            val ids = o.getJSONArray("ids"); Playlist(o.getString("name"), (0 until ids.length()).map { ids.getLong(it) })
+            val ids = o.getJSONArray("ids"); val keys = o.optJSONArray("keys") ?: JSONArray()
+            Playlist(o.getString("name"), (0 until ids.length()).map { ids.getLong(it) }, keys = (0 until keys.length()).map { keys.getString(it) })
         }
         return Library("Nube", songs, playlists)
     }

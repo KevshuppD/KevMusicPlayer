@@ -115,6 +115,12 @@ class MainActivity : ComponentActivity() {
             if (event.action == android.view.KeyEvent.ACTION_DOWN) com.kevshupp.kevmusicplayer.data.cast.CastController.adjustVolume(up)
             return true
         }
+        // Sonando en un PC: los botones suben y bajan el volumen de allí
+        val pc = com.kevshupp.kevmusicplayer.data.remote.PcRemote
+        if ((up || down) && pc.volume() >= 0) {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN) pc.adjustVolume(up)
+            return true
+        }
         return super.dispatchKeyEvent(event)
     }
 

@@ -99,8 +99,12 @@ fun DevicesDialog(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .focusRequester(focus).focusable().onPreviewKeyEvent { event ->
                     val up = event.key == Key.VolumeUp
-                    if (!up && event.key != Key.VolumeDown || !CastController.isCasting) return@onPreviewKeyEvent false
-                    if (event.type == KeyEventType.KeyDown) CastController.adjustVolume(up)
+                    val pcVolume = com.kevshupp.kevmusicplayer.data.remote.PcRemote.volume() >= 0
+                    if (!up && event.key != Key.VolumeDown || !CastController.isCasting && !pcVolume) return@onPreviewKeyEvent false
+                    if (event.type == KeyEventType.KeyDown) {
+                        if (CastController.isCasting) CastController.adjustVolume(up)
+                        else com.kevshupp.kevmusicplayer.data.remote.PcRemote.adjustVolume(up)
+                    }
                     true
                 }
                 .padding(horizontal = 20.dp).padding(bottom = 20.dp)
@@ -143,6 +147,7 @@ fun DevicesDialog(
                         }
                     }
                     pc == null -> PhoneVolumeSlider(context, t("Volumen", "Volume"))
+                    pc.volume >= 0 -> PcVolumeSlider(pc.volume, t("Volumen del PC", "PC volume"))
                 }
             }
             cast.error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
@@ -435,6 +440,24 @@ private fun PhoneVolumeSlider(context: Context, description: String) {
                 audio.setStreamVolume(AudioManager.STREAM_MUSIC, (it * max).toInt(), 0)
             },
             onValueChangeFinished = { dragging = false }
+        )
+    }
+}
+
+/** Volumen del reproductor del PC. */
+@Composable
+private fun PcVolumeSlider(current: Int, description: String) {
+    var dragged by remember { mutableStateOf<Float?>(null) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.AutoMirrored.Rounded.VolumeUp, description, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(8.dp))
+        Slider(
+            value = dragged ?: (current / 100f),
+            onValueChange = { dragged = it; com.kevshupp.kevmusicplayer.data.remote.PcRemote.setVolume((it * 100).toInt(), last = false) },
+            onValueChangeFinished = {
+                dragged?.let { com.kevshupp.kevmusicplayer.data.remote.PcRemote.setVolume((it * 100).toInt()) }
+                dragged = null
+            }
         )
     }
 }

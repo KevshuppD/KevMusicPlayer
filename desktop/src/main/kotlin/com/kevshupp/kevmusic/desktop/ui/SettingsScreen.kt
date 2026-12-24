@@ -112,7 +112,7 @@ fun SettingsScreen(status: ConnStatus) {
                         } else {
                             Text("Sin sesión", fontWeight = FontWeight.Medium)
                             Text(
-                                "Conecta el teléfono con la sesión de Google iniciada en KevMusicPlayer y este PC entrará solo con la misma cuenta.",
+                                "Entra con la misma cuenta de Google que en el teléfono para tener aquí tu biblioteca, tus listas y tus reproducciones. No hace falta el teléfono.",
                                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -123,9 +123,22 @@ fun SettingsScreen(status: ConnStatus) {
                             if (phoneUid != null && phoneUid != a?.uid) {
                                 OutlinedButton(onClick = { client.relinkCloud() }) { Text("Usar la cuenta del teléfono") }
                             }
+                            val waiting by WebLogin.waiting.collectAsState()
+                            if (a == null) Button(onClick = { WebLogin.start() }) { Text(if (waiting) "Abrir el navegador otra vez" else "Iniciar sesión con Google") }
+                            if (a == null && waiting) TextButton(onClick = { WebLogin.stop() }) { Text("Cancelar") }
+                            if (a != null) OutlinedButton(onClick = { CloudLibrary.refresh() }) { Text("Actualizar biblioteca") }
                             if (a != null) OutlinedButton(onClick = { CloudSession.signOut() }) { Text("Cerrar sesión en este PC") }
                         }
+                        val link by WebLogin.url.collectAsState()
+                        link?.let {
+                            Text("Si no se abre el navegador, entra en:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            androidx.compose.foundation.text.selection.SelectionContainer { Text(it, fontSize = 12.sp, fontFamily = FontFamily.Monospace) }
+                        }
                     }
+                }
+
+                if (show(SettingsCat.Music, "audio", "ecualizador", "graves", "bass", "envolvente", "virtual", "normalizar", "volumen", "sonido")) {
+                    SettingsCard("Audio de este PC", Icons.Rounded.Equalizer) { AudioSettings() }
                 }
 
                 if (show(SettingsCat.Music, "bajo demanda", "telegram", "bot", "youtube", "nube", "teléfono", "streaming")) {
@@ -308,6 +321,12 @@ fun SettingsScreen(status: ConnStatus) {
                             is ConnStatus.Failed -> status.message to MaterialTheme.colorScheme.error
                             ConnStatus.Disconnected -> "Desconectado" to MaterialTheme.colorScheme.onSurfaceVariant
                         }
+                        if (saved == null) {
+                            Text("Opcional: sin teléfono todo funciona en este PC. Conéctalo para usarlo de control remoto.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(8.dp))
+                            Button(onClick = { ConnectRequest.open = true }) { Text("Conectar teléfono") }
+                            Spacer(Modifier.height(8.dp))
+                        }
                         InfoRow("Dispositivo", saved?.name ?: "—")
                         InfoRow("Dirección", saved?.let { "${it.host}:${it.port}" } ?: "—", mono = true)
                         InfoRow("Estado", label, color)
@@ -359,8 +378,8 @@ fun SettingsScreen(status: ConnStatus) {
                 if (show(SettingsCat.System, "acerca", "licencia", "mit", "privacidad", "kevmusic")) {
                     SettingsCard("Acerca de", Icons.Rounded.Info) {
                         Text(
-                            "KevMusic Desktop es el control remoto de KevMusicPlayer. La música, la biblioteca y las descargas " +
-                                "están en tu teléfono; el PC solo se conecta por tu red local. Código abierto bajo licencia MIT.",
+                            "KevMusic Desktop reproduce tu música en este PC, con tu biblioteca de la nube y bajo demanda, o hace " +
+                                "de control remoto de KevMusicPlayer por tu red local. Código abierto bajo licencia MIT.",
                             fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -444,9 +463,48 @@ private fun ThemeChip(label: String, themeKey: String, selected: Boolean, modifi
     }
 }
 
+/** Las mismas bandas y ajustes predefinidos que el ecualizador de la app. */
+private val EqPresets = listOf(
+    "Plano" to listOf(0, 0, 0, 0, 0), "Clásica" to listOf(4, 3, -2, 3, 4), "Dance" to listOf(5, 4, 1, 3, 0),
+    "Heavy Metal" to listOf(4, 2, -1, 3, 1), "Hip Hop" to listOf(5, 3, 0, 1, 3), "Jazz" to listOf(4, 2, -3, 2, 4),
+    "Pop" to listOf(-1, 1, 3, 2, -1), "Rock" to listOf(5, 3, -2, 4, 5), "Graves" to listOf(6, 4, 0, 0, 0), "Voz" to listOf(-2, -1, 3, 4, 1)
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AudioSettings() {
+    val client = LocalClient.current
+    fun apply() { Settings.save(); client.local.applyEffects() }
+    Text("Solo para lo que suena en este PC.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(Modifier.height(8.dp))
+    SwitchRow("Normalizar volumen", "Iguala el volumen entre canciones con las etiquetas ReplayGain", Settings.normalizeVolume) { Settings.normalizeVolume = it; apply() }
+    SwitchRow("Sonido envolvente", "Ensancha el estéreo", Settings.surround) { Settings.surround = it; apply() }
+    Spacer(Modifier.height(8.dp))
+    Text("Refuerzo de graves: ${Settings.bassBoost} dB", fontWeight = FontWeight.Medium)
+    Slider(Settings.bassBoost.toFloat(), { Settings.bassBoost = it.toInt() }, valueRange = 0f..12f, onValueChangeFinished = { apply() })
+    SwitchRow("Ecualizador", "5 bandas", Settings.eqEnabled) { Settings.eqEnabled = it; apply() }
+    if (!Settings.eqEnabled) return
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        EqPresets.forEach { (label, values) ->
+            FilterChip(selected = Settings.eqBands == values, onClick = { Settings.eqBands = values; apply() }, label = { Text(label) })
+        }
+    }
+    listOf("60 Hz", "230 Hz", "910 Hz", "3,6 kHz", "14 kHz").forEachIndexed { i, label ->
+        val value = Settings.eqBands.getOrElse(i) { 0 }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, fontSize = 12.sp, modifier = Modifier.width(70.dp))
+            Slider(
+                value.toFloat(), { v -> Settings.eqBands = Settings.eqBands.mapIndexed { j, old -> if (j == i) kotlin.math.round(v).toInt() else old } },
+                valueRange = -12f..12f, onValueChangeFinished = { apply() }, modifier = Modifier.weight(1f)
+            )
+            Text("${if (value > 0) "+" else ""}$value dB", fontSize = 12.sp, modifier = Modifier.width(56.dp).padding(start = 8.dp))
+        }
+    }
+}
+
 /** Inicio de sesión en Telegram del PC (teléfono → código → contraseña) y el bot. */
 @Composable
-private fun TelegramLogin() {
+internal fun TelegramLogin() {
     val state by TelegramPc.state.collectAsState()
     val error by TelegramPc.error.collectAsState()
     val busy by TelegramPc.busy.collectAsState()

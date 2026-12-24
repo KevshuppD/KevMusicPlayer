@@ -298,10 +298,12 @@ class RealtimePlaylistSync(
         fun keyAliases(context: Context): Map<String, String> =
             context.getSharedPreferences(ALIAS_PREFS, Context.MODE_PRIVATE).all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
 
-        fun songKey(song: AudioFile): String {
-            val title = LibraryMatcher.normalizeTitle(song.title)
-            if (title.isBlank()) return ""
-            return LibraryMatcher.normalize(song.artist) + "|" + title
+        fun songKey(song: AudioFile): String = songKey(song.artist, song.title)
+
+        fun songKey(artist: String, title: String): String {
+            val normalized = LibraryMatcher.normalizeTitle(title)
+            if (normalized.isBlank()) return ""
+            return LibraryMatcher.normalize(artist) + "|" + normalized
         }
 
         fun docId(name: String): String =

@@ -33,6 +33,8 @@ class Mpv private constructor(private val lib: LibMpv, private val ctx: Pointer)
         fun mpv_wait_event(ctx: Pointer, timeout: Double): Pointer
         fun mpv_terminate_destroy(ctx: Pointer)
         fun mpv_error_string(error: Int): String
+        fun mpv_get_property_string(ctx: com.sun.jna.Pointer, name: String): com.sun.jna.Pointer?
+        fun mpv_free(data: com.sun.jna.Pointer)
     }
 
     private interface LibC : Library {
@@ -46,6 +48,29 @@ class Mpv private constructor(private val lib: LibMpv, private val ctx: Pointer)
     }
 
     fun stop() = command("stop")
+
+    /** Ecualizador de 5 bandas (las de la app), refuerzo de graves, sonido envolvente y normalización ReplayGain. */
+    fun applyEffects() {
+        val s = com.kevshupp.kevmusic.desktop.Settings
+        set("replaygain", if (s.normalizeVolume) "track" else "no")
+        val filters = mutableListOf<String>()
+        if (s.eqEnabled) EQ_BANDS.forEachIndexed { i, f ->
+            val gain = s.eqBands.getOrElse(i) { 0 }
+            if (gain != 0) filters += "equalizer=f=$f:width_type=o:width=2:g=$gain"
+        }
+        if (s.bassBoost > 0) filters += "bass=g=${s.bassBoost}:f=100"
+        val boosts = filters.isNotEmpty()
+        if (s.surround) filters += "extrastereo=m=1.6"
+        // Sin esto las ganancias positivas saturan
+        if (boosts || s.surround) filters += "alimiter=limit=0.95:level=false"
+        set("af", if (filters.isEmpty()) "" else "lavfi=[${filters.joinToString(",")}]")
+    }
+    /** El valor actual, no el del último aviso (que puede llegar tarde). */
+    fun isPaused(): Boolean {
+        val p = lib.mpv_get_property_string(ctx, "pause") ?: return false
+        return try { p.getString(0) == "yes" } finally { lib.mpv_free(p) }
+    }
+
     fun setPaused(paused: Boolean) = set("pause", if (paused) "yes" else "no")
     fun seek(seconds: Double) = command("seek", "%.3f".format(java.util.Locale.ROOT, seconds), "absolute")
     fun setVolume(percent: Int) = set("volume", percent.coerceIn(0, 100).toString())
@@ -102,6 +127,9 @@ class Mpv private constructor(private val lib: LibMpv, private val ctx: Pointer)
     }
 
     companion object {
+        /** Frecuencias centrales del ecualizador de Android, en Hz. */
+        val EQ_BANDS = listOf(60, 230, 910, 3600, 14000)
+
         private const val EVENT_SHUTDOWN = 1
         private const val EVENT_END_FILE = 7
         private const val EVENT_PROPERTY_CHANGE = 22

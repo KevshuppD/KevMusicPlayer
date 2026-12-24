@@ -52,9 +52,9 @@ class AudioScanner(private val context: Context) {
 
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idColumn)
-                    val title = cursor.getString(titleColumn) ?: "Unknown Title"
-                    val artist = cursor.getString(artistColumn) ?: "Unknown Artist"
-                    val album = cursor.getString(albumColumn) ?: "Unknown Album"
+                    val title = TagText.repair(cursor.getString(titleColumn) ?: "Unknown Title")
+                    val artist = TagText.repair(cursor.getString(artistColumn) ?: "Unknown Artist")
+                    val album = TagText.repair(cursor.getString(albumColumn) ?: "Unknown Album")
                     val duration = cursor.getLong(durationColumn)
                     val dataPath = cursor.getString(dataColumn) ?: ""
                     val dateAddedSec = cursor.getLong(dateAddedColumn)

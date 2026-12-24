@@ -1,0 +1,8 @@
+- **Funciona sin el teléfono:** inicia sesión con Google desde el navegador, crea y edita listas y Favoritos, y escucha resultados de Deezer en este PC
+- **Control por la nube:** maneja el teléfono, o deja que él maneje el PC, sin estar en la misma red
+- **Buscar:** tu música y Deezer en una sola lista, con artistas, álbumes y listas
+- **Inicio:** novedades de tus artistas, rankings y descubrimiento semanal, como en el teléfono
+- **Audio:** ecualizador, graves, envolvente, ReplayGain y temporizador de apagado
+- **Corregido:** podía mostrarse en pausa una canción que estaba sonando
+- **Menos memoria:** la app tiene un tope de 512 MB para Java
+- Requiere KevMusicPlayer 1.27.0 en el teléfono para el control por la nube

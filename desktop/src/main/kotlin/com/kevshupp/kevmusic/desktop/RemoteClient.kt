@@ -1,5 +1,7 @@
 package com.kevshupp.kevmusic.desktop
 
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
@@ -63,12 +65,35 @@ class RemoteClient(private val scope: CoroutineScope) {
     val lyrics: StateFlow<Lyrics?> = kotlinx.coroutines.flow.combine(_onPc, _lyrics, local.lyrics) { pc, phone, pcLyrics -> if (pc) pcLyrics else phone }
         .stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, null)
     /** En el modo local, la biblioteca del PC con las listas del teléfono (emparejadas por artista y título). */
-    val library: StateFlow<Library?> = kotlinx.coroutines.flow.combine(_onPc, _library, local.library, CloudLibrary.library) { pc, phone, pcLib, cloud ->
-        if (!pc) phone else pcLib?.let { withPhoneSongs(it, phone ?: cloud) }
+    val library: StateFlow<Library?> = kotlinx.coroutines.flow.combine(_onPc, _library, local.library, CloudLibrary.library, _status) { pc, phone, pcLib, cloud, conn ->
+        if (!pc) phone ?: cloud else pcLib?.let {
+            val online = conn is ConnStatus.Connected
+            val source = if (online) phone ?: cloud else cloud?.takeIf { c -> c.songs.isNotEmpty() } ?: phone
+            withPhoneSongs(it, source, if (online) null else cloud, phone)
+        }
     }.stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, null)
 
     init {
-        local.resolver = { song -> OnDemand.resolve(this, song) }
+        local.resolver = { song ->
+            // Sin teléfono ni Telegram se avisa: antes sonaba de YouTube (o no sonaba) sin decir nada
+            val limited = OnDemand.cached(song.id) == null && !phoneOnline() && !TelegramPc.ready
+            if (limited && !warnedNoSource) {
+                warnedNoSource = true
+                _notice.value = Notice(
+                    "Sin teléfono y sin Telegram vinculado: " +
+                        (if (Settings.odYoutube) "se buscará en YouTube Music. " else "no se puede conseguir esta canción. ") +
+                        "Vincula Telegram en Descargar.",
+                    error = true
+                )
+            }
+            OnDemand.resolve(this, song).onFailure { e ->
+                _notice.value = Notice(
+                    "No se pudo conseguir \"${song.title}\": " +
+                        if (limited) "conecta el teléfono o vincula Telegram en Descargar." else e.message,
+                    error = true
+                )
+            }
+        }
         // El teléfono muestra en su reproductor que está sonando aquí (protocolo 7)
         scope.launch {
             kotlinx.coroutines.flow.combine(_onPc, local.state, _status) { pc, st, conn ->
@@ -77,18 +102,32 @@ class RemoteClient(private val scope: CoroutineScope) {
                 else Triple(pc && st != null, st, (st?.position ?: 0) / 5000)
             }.distinctUntilChanged { a, b ->
                 a?.first == b?.first && a?.second?.playing == b?.second?.playing && a?.second?.title == b?.second?.title &&
-                    a?.second?.artist == b?.second?.artist && a?.third == b?.third
+                    a?.second?.artist == b?.second?.artist && a?.second?.volume == b?.second?.volume && a?.second?.shuffle == b?.second?.shuffle &&
+                    a?.second?.repeat == b?.second?.repeat && a?.third == b?.third
             }.collect { t ->
                 if (t == null || phoneProtocol < 7) return@collect
                 val (active, st, _) = t
                 send(
                     JSONObject().put("type", "pcPlayback").put("active", active).put("playing", st?.playing == true)
                         .put("title", st?.title.orEmpty()).put("artist", st?.artist.orEmpty())
-                        .put("pos", st?.positionAt(System.currentTimeMillis()) ?: 0L)
+                        .put("pos", st?.positionAt(System.currentTimeMillis()) ?: 0L).put("volume", st?.volume ?: -1).put("shuffle", st?.shuffle == true).put("repeat", st?.repeat ?: 0)
                 )
             }
         }
         PcTelegramDownloads.onSaved = { local.rescan() }
+        scope.launch { CloudRemote.phone.collect(::cloudState) }
+        // Las órdenes del teléfono son las mismas que las de la conexión local
+        scope.launch { CloudRemote.commands.collect { if (!phoneOnline()) handle("", 0, it) } }
+        scope.launch { publishToCloud() }
+        // Con teléfono o Telegram disponibles, lo que se bajó de YouTube se cambia por mejor calidad
+        scope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.flow.combine(library, TelegramPc.state, _status, _onPc) { lib, _, conn, pc ->
+                Triple(lib?.songs?.size ?: 0, conn is ConnStatus.Connected, pc)
+            }.collect { (songs, online, pc) ->
+                // En otra corrutina: tarda, y no debe frenar los siguientes avisos
+                if (songs > 0 && pc) scope.launch(Dispatchers.IO) { OnDemand.upgrade(this@RemoteClient, online) }
+            }
+        }
         if (_onPc.value) local.start()
         // Se cortó el teléfono mientras sonaba en él: tras 8 s sin volver (no por un corte breve del Wi-Fi), pasa
         // al PC con la misma cola; lo que el PC no tiene suena bajo demanda. Al volver, [handle] regresa al teléfono
@@ -97,7 +136,7 @@ class RemoteClient(private val scope: CoroutineScope) {
             var wasConnected = false
             status.collect { st ->
                 if (st is ConnStatus.Connected) { wasConnected = true; return@collect }
-                if (!wasConnected || _onPc.value || userClosed) return@collect
+                if (!wasConnected || _onPc.value || userClosed || CloudRemote.phone.value != null) return@collect
                 wasConnected = false
                 delay(8000)
                 if (_status.value !is ConnStatus.Connected && !_onPc.value) {
@@ -127,7 +166,7 @@ class RemoteClient(private val scope: CoroutineScope) {
             TelegramPc.ready,
             when {
                 !TelegramPc.configured -> "Sin teléfono conectado, y esta compilación no trae Telegram para el PC."
-                !TelegramPc.hasSession -> "Sin teléfono conectado. Inicia sesión en Telegram en Ajustes › Bajo demanda en este PC para descargar desde aquí."
+                !TelegramPc.hasSession -> "Inicia sesión en Telegram para descargar desde este PC."
                 TelegramPc.bot.isBlank() -> "Falta el bot: escríbelo en Ajustes › Bajo demanda en este PC o conecta el teléfono una vez."
                 else -> ""
             }
@@ -147,6 +186,9 @@ class RemoteClient(private val scope: CoroutineScope) {
     /** Aviso breve tras editar la biblioteca (lista creada, canciones eliminadas o el error). */
     private val _notice = MutableStateFlow<Notice?>(null)
     val notice: StateFlow<Notice?> = _notice
+
+    /** El aviso de "sin teléfono ni Telegram" sale una vez por apertura (los fallos, siempre). */
+    @Volatile private var warnedNoSource = false
 
     private var socket: WebSocket? = null
     private var device: SavedDevice? = null
@@ -174,6 +216,8 @@ class RemoteClient(private val scope: CoroutineScope) {
      * la letra, la barra y MPRIS no sigan avanzando solos. El siguiente `state` al reconectar trae la real.
      */
     private fun freezeState() {
+        // El estado lo está dando la nube: los reintentos de la conexión local no deben pausarlo
+        if (!phoneOnline() && CloudRemote.phone.value != null) return
         val now = System.currentTimeMillis()
         _state.value = _state.value?.let { if (it.playing) it.copy(position = it.positionAt(now), playing = false, receivedAt = now) else it }
     }
@@ -368,10 +412,49 @@ class RemoteClient(private val scope: CoroutineScope) {
                 when (msg.optString("cmd")) {
                     "toggle" -> if (local.state.value != null) local.toggle()
                     "seek" -> local.seek(msg.optLong("position"))
+                    "volume" -> local.setVolume(msg.optInt("value"))
+                    "next" -> local.next()
+                    "shuffle" -> local.toggleShuffle()
+                    "deleted" -> {
+                        val key = songKey(msg.optString("artist"), msg.optString("title"))
+                        local.drop { artist, title -> songKey(artist, title) == key }
+                    }
+                    "repeat" -> local.setRepeat(msg.optInt("mode"))
+                    "clear" -> for (i in local.queue.value.items.indices.reversed()) local.removeFromQueue(i)
+                    "removeSong", "enqueue" -> {
+                        val key = songKey(msg.optString("artist"), msg.optString("title"))
+                        if (msg.optString("cmd") == "removeSong") {
+                            val i = local.queue.value.items.indexOfLast { songKey(it.artist, it.title) == key }
+                            if (i >= 0) local.removeFromQueue(i)
+                        } else {
+                            val id = library.value?.songs?.firstOrNull { songKey(it.artist, it.title) == key }?.id
+                            if (id != null) local.enqueue(listOf(id), msg.optBoolean("next"))
+                            else _notice.value = Notice("\"${msg.optString("title")}\" no está en la biblioteca de este PC", error = true)
+                        }
+                    }
+                    "prev" -> local.previous()
                     "play" -> {
                         val key = songKey(msg.optString("artist"), msg.optString("title"))
                         // Ya es la que suena: no volver a empezarla
                         local.state.value?.let { if (songKey(it.artist, it.title) == key) return@launch }
+                        // Elegida en el teléfono: llega con su cola, y suena la parte que este PC conoce
+                        val picked = msg.optJSONArray("songs")
+                        if (picked != null) {
+                            val lib = library.value ?: return@launch
+                            val byKey = lib.songs.associateBy { songKey(it.artist, it.title) }
+                            val wanted = msg.optInt("index")
+                            var start = -1
+                            val ids = mutableListOf<Long>()
+                            for (n in 0 until picked.length()) {
+                                val o = picked.getJSONObject(n)
+                                val id = byKey[songKey(o.optString("artist"), o.optString("title"))]?.id ?: continue
+                                if (n == wanted) start = ids.size
+                                ids.add(id)
+                            }
+                            if (start >= 0) local.playSongs(ids, start, false)
+                            else _notice.value = Notice("\"${msg.optString("title")}\" no está en la biblioteca de este PC", error = true)
+                            return@launch
+                        }
                         val i = local.queue.value.items.indexOfFirst { songKey(it.artist, it.title) == key }
                         if (i >= 0) local.jumpTo(i) else {
                             val lib = library.value ?: return@launch
@@ -431,6 +514,79 @@ class RemoteClient(private val scope: CoroutineScope) {
         }
     }
 
+    // ---------- Control por la nube ----------
+
+    /** Qué teléfono se ve por la nube (sin conexión directa), para la interfaz. */
+    val cloudPhone: StateFlow<CloudPeer?> = CloudRemote.phone
+
+    /** Lo que suena en el teléfono mientras aquí se está en modo PC: (título, artista) o null. */
+    val phoneNowPlaying: StateFlow<Pair<String, String>?> by lazy {
+        _state.map { s -> s?.takeIf { it.playing && it.title.isNotBlank() }?.let { it.title to it.artist } }
+            .stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, null)
+    }
+
+    /** "Traer aquí": sigue en el PC lo que sonaba en el teléfono. */
+    fun takeOver() {
+        val from = _state.value ?: return
+        val queue = _queue.value
+        cmd("pause")
+        scope.launch(Dispatchers.Main) { playOnPcFrom(from, queue) }
+    }
+
+    private fun cloudState(peer: CloudPeer?) {
+        if (phoneOnline()) return
+        if (peer == null) { _state.value = _state.value?.copy(playing = false); return }
+        val s = peer.data.optJSONObject("state") ?: return
+        val now = System.currentTimeMillis()
+        val previous = _state.value?.id
+        lastStateAt = 0
+        _state.value = PlayerState(
+            s.optLong("id"), s.optString("title"), s.optString("artist"), s.optString("album"), s.optLong("duration"),
+            s.optLong("position"), s.optBoolean("playing"), false, s.optInt("index", -1), s.optInt("repeat"),
+            s.optBoolean("shuffle"), s.optInt("volume"), s.optInt("volumeMax", 15).coerceAtLeast(1),
+            now - (now - s.optLong("at", now)).coerceIn(0, 3_600_000)
+        )
+        val items = peer.data.optJSONArray("queue") ?: JSONArray()
+        _queue.value = QueueState(
+            s.optInt("index", -1) - peer.data.optInt("queueFrom"),
+            (0 until items.length()).map { items.getJSONObject(it) }.map { QueueItem(it.optLong("id"), it.optString("title"), it.optString("artist")) }
+        )
+        val id = s.optLong("id")
+        if (id != previous && !_onPc.value) {
+            _lyrics.value = null
+            val song = Song(id, s.optString("title"), s.optString("artist"), s.optString("album"), s.optLong("duration"), 0, "", "", 0, 0)
+            scope.launch(Dispatchers.IO) {
+                val found = OfflineExtras.lyrics(song) ?: return@launch
+                if (_state.value?.id == id) _lyrics.value = Lyrics.parse(id, found.first, found.second)
+            }
+        }
+    }
+
+    /** Publica lo que suena en este PC: al cambiar algo, al saltar la posición y cada cierto tiempo. */
+    private suspend fun publishToCloud() {
+        var last: PlayerState? = null
+        var lastKey = ""
+        var lastAt = 0L
+        while (true) {
+            val now = System.currentTimeMillis()
+            val st = local.state.value
+            val active = _onPc.value && st != null
+            val key = "${CloudSession.uid}|$active|${st?.id}|${st?.playing}|${st?.volume}|${st?.shuffle}|${st?.repeat}|${st?.duration}"
+            val jumped = last != null && st != null && kotlin.math.abs(st.positionAt(now) - last.positionAt(now)) > 3000
+            if (CloudSession.uid != null && (key != lastKey || jumped || now - lastAt > if (st?.playing == true) 10_000 else 30_000)) {
+                val node = JSONObject().put("kind", "pc").put("name", clientName).put("active", active)
+                    .put("seen", JSONObject().put(".sv", "timestamp"))
+                if (active) node.put(
+                    "state", JSONObject().put("title", st!!.title).put("artist", st.artist).put("position", st.positionAt(now))
+                        .put("playing", st.playing).put("volume", st.volume).put("shuffle", st.shuffle).put("repeat", st.repeat).put("at", JSONObject().put(".sv", "timestamp"))
+                )
+                CloudRemote.publish(node)
+                last = st; lastKey = key; lastAt = now
+            }
+            delay(500)
+        }
+    }
+
     // ---------- Comandos ----------
 
     /** Cuenta de Soulseek guardada en el teléfono (viaja en su copia de la nube); null si no tiene. */
@@ -445,7 +601,31 @@ class RemoteClient(private val scope: CoroutineScope) {
     }
 
     private fun send(json: JSONObject) {
-        socket?.send(json.toString())
+        if (phoneOnline()) { socket?.send(json.toString()); return }
+        // Sin conexión directa, por la nube. Lo que suena aquí ya lo publica [publishToCloud]
+        if (json.optString("type") == "pcPlayback") return
+        CloudRemote.send(forCloud(json))
+    }
+
+    /** Por la nube las canciones viajan con artista y título, y los índices de la cola son los del teléfono. */
+    private fun forCloud(json: JSONObject): JSONObject {
+        val out = JSONObject(json.toString())
+        out.optJSONArray("ids")?.let { ids ->
+            val lib = _library.value ?: CloudLibrary.library.value
+            val songs = JSONArray()
+            for (i in 0 until ids.length()) {
+                val id = ids.getLong(i)
+                val song = lib?.byId?.get(id) ?: songById(id)
+                songs.put(JSONObject().put("id", id).put("title", song?.title.orEmpty()).put("artist", song?.artist.orEmpty()))
+            }
+            out.remove("ids")
+            out.put("songs", songs)
+        }
+        val offset = CloudRemote.phone.value?.data?.optInt("queueFrom") ?: 0
+        listOf("index" to setOf("jump", "remove"), "from" to setOf("move"), "to" to setOf("move")).forEach { (key, types) ->
+            if (out.optString("type") in types && out.has(key)) out.put(key, out.getInt(key) + offset)
+        }
+        return out
     }
 
     private fun cmd(type: String, build: JSONObject.() -> Unit = {}) = send(JSONObject().put("type", type).apply(build))
@@ -488,8 +668,8 @@ class RemoteClient(private val scope: CoroutineScope) {
         val file = java.io.File(dir, "$id.jpg")
         if (file.length() > 0) return file
         val d = device?.takeIf { status.value is ConnStatus.Connected } ?: return withContext(Dispatchers.IO) {
-            val song = library.value?.byId?.get(id) ?: return@withContext null
-            OfflineExtras.cover(song)?.let { b -> file.writeBytes(b); file }
+            val song = songById(id) ?: return@withContext null
+            runCatching { OfflineExtras.cover(song) }.getOrNull()?.let { b -> file.writeBytes(b); file }
         }
         return withContext(Dispatchers.IO) {
             runCatching {
@@ -510,7 +690,7 @@ class RemoteClient(private val scope: CoroutineScope) {
      */
     fun downloadFromPhone(id: Long, dest: java.io.File): Boolean {
         val d = device ?: return false
-        if (phoneProtocol < 7 || _status.value !is ConnStatus.Connected) return false
+        if (id >= ONLINE_ID || phoneProtocol < 7 || _status.value !is ConnStatus.Connected) return false
         return runCatching {
             val req = Request.Builder().url("http://${d.host}:${d.port}/audio/$id?token=${d.token}").build()
             http.newBuilder().readTimeout(60, TimeUnit.SECONDS).build().newCall(req).execute().use { resp ->
@@ -638,7 +818,7 @@ class RemoteClient(private val scope: CoroutineScope) {
      * se vuelve a intentar con el teléfono). Al conectar, [handle] vuelve al teléfono si en el PC no suena nada.
      */
     fun fallbackToPcIfOffline() {
-        if (_onPc.value || _status.value is ConnStatus.Connected) return
+        if (_onPc.value || _status.value is ConnStatus.Connected || CloudRemote.phone.value != null) return
         autoPc = true
         switchTo(true, persist = false)
         _notice.value = Notice("El teléfono no responde: suena la música de este PC. Volverá al teléfono al conectarse.")
@@ -662,7 +842,7 @@ class RemoteClient(private val scope: CoroutineScope) {
             local.pause()
             _onPc.value = false
             if (!transfer) return
-            val phoneLib = _library.value ?: return
+            val phoneLib = _library.value ?: CloudLibrary.library.value ?: return
             if (from == null || from.id == 0L) return
             val byKey = phoneLib.songs.associateBy { songKey(it.artist, it.title) }
             val ids = fromQueue.items.mapNotNull { byKey[songKey(it.artist, it.title)]?.id }
@@ -708,13 +888,20 @@ class RemoteClient(private val scope: CoroutineScope) {
      * biblioteca guardada o la de la nube, [CloudLibrary]), con sus ids del teléfono; esas suenan bajo demanda
      * ([LocalPlayer.remoteSongs]). Las listas del teléfono usan la canción del PC cuando coincide por `songKey`.
      */
-    private fun withPhoneSongs(pc: Library, phone: Library?): Library {
+    private fun withPhoneSongs(pc: Library, phone: Library?, cloud: Library?, cached: Library?): Library {
         if (phone == null) { local.remoteSongs = emptyMap(); return pc }
         val pcByKey = pc.songs.associateBy { songKey(it.artist, it.title) }
         val extra = phone.songs.filter { songKey(it.artist, it.title) !in pcByKey }
         local.remoteSongs = extra.associateBy { it.id }
         val toPc = phone.songs.associate { s -> s.id to (pcByKey[songKey(s.artist, s.title)]?.id ?: s.id) }
-        val lists = phone.playlists.map { pl -> pl.copy(songIds = pl.songIds.mapNotNull { toPc[it] }.distinct()) }.filter { it.songIds.isNotEmpty() }
+        val lists = if (cloud == null) phone.playlists.map { pl -> pl.copy(songIds = pl.songIds.mapNotNull { toPc[it] }.distinct()) }
+        else {
+            // Las de la nube, resueltas por clave sobre todo lo que hay (las del PC primero); las inteligentes solo
+            // las calcula el teléfono: se conservan las de su última biblioteca
+            val byKey = (pc.songs + extra).reversed().associateBy { CloudSession.songKey(it.artist, it.title) }
+            cloud.playlists.map { pl -> pl.copy(songIds = pl.keys.mapNotNull { byKey[it]?.id }.distinct()) } +
+                cached?.playlists.orEmpty().filter { it.smart }.map { pl -> pl.copy(songIds = pl.songIds.mapNotNull { toPc[it] }.distinct()) }
+        }
         return Library(pc.device, pc.songs + extra, lists).also { if (extra.isNotEmpty()) it.warm() }
     }
 
@@ -732,6 +919,10 @@ class RemoteClient(private val scope: CoroutineScope) {
 
     /** Envía una edición y muestra [success] o el motivo del fallo en [notice]. */
     private fun edit(type: String, success: String, build: JSONObject.() -> Unit) {
+        if (!phoneOnline()) {
+            _notice.value = Notice("Eso necesita conexión directa con el teléfono (misma red Wi-Fi)", error = true)
+            return
+        }
         if (phoneProtocol < 3) {
             _notice.value = Notice("Actualiza KevMusic en el teléfono a la 1.8.4 para editar la biblioteca desde el PC", error = true)
             return
@@ -748,19 +939,98 @@ class RemoteClient(private val scope: CoroutineScope) {
         }
     }
 
-    fun createPlaylist(name: String, ids: List<Long> = emptyList()) =
-        edit("playlistCreate", "Lista \"${name.trim()}\" creada") { put("name", name.trim()); put("ids", JSONArray(toPhoneIds(ids))) }
-    fun addToPlaylist(name: String, ids: List<Long>) {
-        val phoneIds = toPhoneIds(ids)
-        if (phoneIds.isEmpty()) { _notice.value = Notice("Esa canción no está en el teléfono: las listas viven allí", error = true); return }
-        edit("playlistAdd", if (phoneIds.size == 1) "Añadida a \"$name\"" else "${phoneIds.size} canciones añadidas a \"$name\"") { put("name", name); put("ids", JSONArray(phoneIds)) }
+    /** Sin teléfono las listas se escriben directamente en la nube; el teléfono las recibe al abrirse. */
+    private fun viaCloud() = !phoneOnline() && CloudSession.uid != null
+
+    fun songById(id: Long): Song? = library.value?.byId?.get(id) ?: local.songOf(id)
+
+    private fun cloudKeys(ids: List<Long>) = ids.mapNotNull(::songById).map { CloudSession.songKey(it.artist, it.title) }.filter { it.isNotBlank() }
+
+    private fun cloudEdit(name: String, success: String, add: List<String> = emptyList(), remove: List<String> = emptyList(), delete: Boolean = false) {
+        scope.launch {
+            CloudSession.writePlaylist(name, add, remove, delete).onSuccess {
+                CloudLibrary.editPlaylist(name) { old -> if (delete) null else (old + add).distinct() - remove.toSet() }
+                _notice.value = Notice(success)
+            }.onFailure { _notice.value = Notice("No se pudo guardar la lista: ${it.message}", error = true) }
+        }
     }
-    fun removeFromPlaylist(name: String, ids: List<Long>) =
+
+    fun createPlaylist(name: String, ids: List<Long> = emptyList()) {
+        val n = name.trim()
+        if (viaCloud()) return cloudEdit(n, "Lista \"$n\" creada", add = cloudKeys(ids))
+        edit("playlistCreate", "Lista \"$n\" creada") { put("name", n); put("ids", JSONArray(toPhoneIds(ids))) }
+    }
+
+    fun addToPlaylist(name: String, ids: List<Long>) {
+        val success = if (ids.size == 1) "Añadida a \"$name\"" else "${ids.size} canciones añadidas a \"$name\""
+        if (viaCloud()) return cloudEdit(name, success, add = cloudKeys(ids))
+        val phoneIds = toPhoneIds(ids)
+        if (phoneIds.isEmpty()) { _notice.value = Notice("Esa canción no está en el teléfono: desconéctalo para guardarla en la nube", error = true); return }
+        edit("playlistAdd", success) { put("name", name); put("ids", JSONArray(phoneIds)) }
+    }
+
+    fun removeFromPlaylist(name: String, ids: List<Long>) {
+        if (viaCloud()) return cloudEdit(name, "Quitada de \"$name\"", remove = cloudKeys(ids))
         edit("playlistRemove", "Quitada de \"$name\"") { put("name", name); put("ids", JSONArray(toPhoneIds(ids))) }
-    fun deletePlaylist(name: String) = edit("playlistDelete", "Lista \"$name\" eliminada") { put("name", name) }
+    }
+
+    fun deletePlaylist(name: String) {
+        if (viaCloud()) return cloudEdit(name, "Lista \"$name\" eliminada", delete = true)
+        edit("playlistDelete", "Lista \"$name\" eliminada") { put("name", name) }
+    }
+
     fun deleteSongs(ids: List<Long>) =
         if (_onPc.value) _notice.value = Notice("En el modo PC no se borran archivos desde aquí", error = true) else edit("deleteSongs", if (ids.size == 1) "Canción eliminada del teléfono" else "${ids.size} canciones eliminadas del teléfono") { put("ids", JSONArray(ids)) }
+
+    /** La canción está en Favoritos (por id o por artista y título, que es como viaja en las listas). */
+    fun isFavorite(id: Long, lib: Library?): Boolean {
+        val fav = lib?.playlists?.firstOrNull { it.name == "Favoritos" } ?: return false
+        if (id in fav.songIds) return true
+        val key = songById(id)?.let { CloudSession.songKey(it.artist, it.title) } ?: return false
+        return key in fav.keys || fav.songIds.any { f -> lib.byId[f]?.let { CloudSession.songKey(it.artist, it.title) } == key }
+    }
+
+    fun toggleFavorite(id: Long) {
+        if (isFavorite(id, library.value)) removeFromPlaylist("Favoritos", listOf(id)) else addToPlaylist("Favoritos", listOf(id))
+    }
+
+    /** Vuelve a leer todo: la música del PC, la nube y, si está conectado, el teléfono. */
+    fun reload() {
+        if (_onPc.value) local.rescan()
+        CloudLibrary.refresh()
+        refreshLibrary(showProgress = true)
+    }
+
+    // ---------- Temporizador de apagado ----------
+
+    private var sleepJob: Job? = null
+    /** null = apagado; si no, lo que se muestra ("30 min", "Al terminar la canción"). */
+    private val _sleepTimer = MutableStateFlow<String?>(null)
+    val sleepTimer: StateFlow<String?> = _sleepTimer
+
+    private fun pausePlayback() { if (_onPc.value) local.pause() else cmd("pause") }
+
+    /** [minutes] > 0, 0 = al terminar la canción, null = quitar. */
+    fun setSleepTimer(minutes: Int?) {
+        sleepJob?.cancel()
+        _sleepTimer.value = null
+        if (minutes == null) return
+        _sleepTimer.value = if (minutes == 0) "Al terminar la canción" else "$minutes min"
+        val current = state.value?.id
+        sleepJob = scope.launch {
+            if (minutes > 0) delay(minutes * 60_000L)
+            else while (true) {
+                val st = state.value ?: break
+                if (st.id != current || (st.duration > 0 && st.duration - st.positionAt(System.currentTimeMillis()) < 700)) break
+                delay(250)
+            }
+            pausePlayback()
+            _sleepTimer.value = null
+        }
+    }
+
     fun dismissNotice() { _notice.value = null }
+    fun showNotice(text: String) { _notice.value = Notice(text) }
 
     // ---------- Telegram ----------
 
@@ -805,9 +1075,30 @@ class RemoteClient(private val scope: CoroutineScope) {
     }
 
     /** Suena ya en el teléfono, en modo bajo demanda (el bot la manda; se guarda en caché o en la biblioteca). */
-    fun playOnDemand(t: DzTrack) { if (odAvailable()) edit("odPlay", "Sonando bajo demanda: ${t.title}") { put("track", odTrack(t)) } }
+    fun playOnDemand(t: DzTrack) {
+        if (playsHere()) return local.playSongs(listOf(onlineSong(t)), 0, false)
+        if (odAvailable()) edit("odPlay", "Sonando bajo demanda: ${t.title}") { put("track", odTrack(t)) }
+    }
+
+    /** En modo PC, o sin teléfono, los resultados en línea suenan en este equipo. */
+    private fun playsHere(): Boolean {
+        if (!_onPc.value && phoneOnline()) return false
+        if (!_onPc.value) setPlayOnPc(true)
+        return true
+    }
+
+    private fun onlineSong(t: DzTrack): Long {
+        val id = ONLINE_ID + t.id
+        local.onlineSongs[id] = Song(id, t.title, t.artist, t.album, t.durationSec * 1000L, 0, "", "", 0, 0)
+        return id
+    }
 
     fun queueOnDemand(t: DzTrack, next: Boolean) {
+        if (playsHere()) {
+            local.enqueue(listOf(onlineSong(t)), next)
+            _notice.value = Notice(if (next) "Sonará a continuación" else "Añadida a la cola")
+            return
+        }
         if (odAvailable()) edit("odQueue", if (next) "Sonará a continuación" else "Añadida a la cola") { put("track", odTrack(t)); put("next", next) }
     }
 
@@ -838,7 +1129,7 @@ class RemoteClient(private val scope: CoroutineScope) {
             runCatching {
                 http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
                     if (!resp.isSuccessful) return@use null
-                    org.jetbrains.skia.Image.makeFromEncoded(resp.body!!.bytes()).toComposeImageBitmap()
+                    scaled(org.jetbrains.skia.Image.makeFromEncoded(resp.body!!.bytes()), 640)
                 }
             }
         }
@@ -939,7 +1230,7 @@ class RemoteClient(private val scope: CoroutineScope) {
      * canción no muestre la carátula vieja. "Vaciar caché" de Ajustes las borra.
      */
     private fun artDiskFile(id: Long, small: Boolean): java.io.File {
-        val tag = _library.value?.byId?.get(id)?.let { (it.artist + "|" + it.album).hashCode().toUInt().toString(16) } ?: "x"
+        val tag = (_library.value?.byId?.get(id) ?: songById(id))?.let { (it.artist + "|" + it.album).hashCode().toUInt().toString(16) } ?: "x"
         return java.io.File(Platform.cacheDir, "art_cache/${id}_${tag}_${if (small) "s" else "b"}.jpg")
     }
 
@@ -961,15 +1252,14 @@ class RemoteClient(private val scope: CoroutineScope) {
                     val bytes = com.kevshupp.kevmusic.desktop.local.LocalLibrary.artBytes(t)
                         ?: OfflineExtras.cover(t.song) ?: return@runCatching null
                     val image = org.jetbrains.skia.Image.makeFromEncoded(bytes)
-                    val side = if (tiny && small) TINY_PX else if (small) 160 else 640
-                    if (image.width > side) scaled(image, side) else image.toComposeImageBitmap()
+                    scaled(image, artSide(small, tiny))
                 }.getOrNull()
             }
             synchronized(artCache) { artCache[key] = bmp }
             return bmp
         }
         val d = device
-        val song = library.value?.byId?.get(id) ?: _library.value?.byId?.get(id)
+        val song = songById(id) ?: _library.value?.byId?.get(id)
         val bmp = withContext(Dispatchers.IO) {
             runCatching {
                 val disk = artDiskFile(id, small)
@@ -988,7 +1278,7 @@ class RemoteClient(private val scope: CoroutineScope) {
                     fromPhone ?: fallback() ?: return@runCatching null
                 }
                 val image = org.jetbrains.skia.Image.makeFromEncoded(bytes)
-                if (tiny && small && image.width > TINY_PX) scaled(image, TINY_PX) else image.toComposeImageBitmap()
+                scaled(image, artSide(small, tiny))
             }
         }
         // Los errores de red no se recuerdan: se reintentará la próxima vez
@@ -996,19 +1286,27 @@ class RemoteClient(private val scope: CoroutineScope) {
         return bmp.getOrNull()
     }
 
+    /** Lado máximo en píxeles: filas, cuadrículas (las tarjetas miden ~144) o carátula grande. */
+    private fun artSide(small: Boolean, tiny: Boolean) = if (tiny && small) TINY_PX else if (small) 320 else 800
+
     private fun scaled(image: org.jetbrains.skia.Image, side: Int): ImageBitmap {
-        val ratio = side.toFloat() / maxOf(image.width, image.height)
-        val w = (image.width * ratio).toInt().coerceAtLeast(1); val h = (image.height * ratio).toInt().coerceAtLeast(1)
-        val bitmap = org.jetbrains.skia.Bitmap().apply { allocN32Pixels(w, h) }
-        org.jetbrains.skia.Canvas(bitmap).use { c ->
-            c.drawImageRect(
-                image, org.jetbrains.skia.Rect.makeWH(image.width.toFloat(), image.height.toFloat()),
-                org.jetbrains.skia.Rect.makeWH(w.toFloat(), h.toFloat()),
-                org.jetbrains.skia.SamplingMode.LINEAR, null, true
-            )
+        var current = image
+        while (maxOf(current.width, current.height) > side) {
+            val largest = maxOf(current.width, current.height)
+            val ratio = maxOf(side, largest / 2).toFloat() / largest
+            val w = (current.width * ratio).toInt().coerceAtLeast(1); val h = (current.height * ratio).toInt().coerceAtLeast(1)
+            val bitmap = org.jetbrains.skia.Bitmap().apply { allocN32Pixels(w, h) }
+            org.jetbrains.skia.Canvas(bitmap).use { c ->
+                c.drawImageRect(
+                    current, org.jetbrains.skia.Rect.makeWH(current.width.toFloat(), current.height.toFloat()),
+                    org.jetbrains.skia.Rect.makeWH(w.toFloat(), h.toFloat()),
+                    org.jetbrains.skia.SamplingMode.LINEAR, null, true
+                )
+            }
+            bitmap.setImmutable()
+            current = org.jetbrains.skia.Image.makeFromBitmap(bitmap)
         }
-        bitmap.setImmutable()
-        return bitmap.asComposeImageBitmap()
+        return current.toComposeImageBitmap()
     }
 
     private val prefetchSlots = kotlinx.coroutines.sync.Semaphore(3)
@@ -1030,5 +1328,10 @@ class RemoteClient(private val scope: CoroutineScope) {
             var total = files.sumOf { it.length() }
             for (f in files) { if (total <= 200L * 1024 * 1024) break; total -= f.length(); f.delete() }
         }
+    }
+
+    private companion object {
+        /** Ids de los resultados en línea: por encima de los de MediaStore. */
+        const val ONLINE_ID = 1L shl 52
     }
 }

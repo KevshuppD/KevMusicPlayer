@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -64,6 +66,26 @@ private fun LyricsPanel(lyrics: Lyrics?, state: PlayerState) {
         return
     }
     val listState = rememberLazyListState()
+    // Si la letra no trae traducción (la del teléfono o la nube), se traduce aquí
+    var attempt by remember(lyrics) { mutableStateOf(0) }
+    var translating by remember(lyrics) { mutableStateOf(false) }
+    var failed by remember(lyrics) { mutableStateOf(false) }
+    val own by produceState(emptyMap<Long, String>(), lyrics, Settings.showTranslation, attempt) {
+        if (!Settings.showTranslation || lyrics.translations.isNotEmpty()) return@produceState
+        translating = true
+        failed = false
+        try {
+            value = com.kevshupp.kevmusic.desktop.PcTranslations.of(
+                lyrics.lines.mapIndexed { i, l -> (if (lyrics.synced) l.timeMs else i.toLong()) to l.text }
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failed = true
+        } finally {
+            translating = false
+        }
+    }
     // La línea activa se recalcula justo cuando empieza la siguiente, no con un reloj fijo
     val active by produceState(-1, lyrics, state) {
         if (!lyrics.synced) return@produceState
@@ -80,7 +102,22 @@ private fun LyricsPanel(lyrics: Lyrics?, state: PlayerState) {
     LaunchedEffect(active, lyrics.id) {
         if (active >= 0) listState.animateScrollToItem((active - 3).coerceAtLeast(0))
     }
-    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 60.dp)) {
+    Column(Modifier.fillMaxSize()) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+        when {
+            translating -> Text("Traduciendo…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            failed -> TextButton(onClick = { attempt++ }) { Text("No se pudo traducir · Reintentar", fontSize = 12.sp) }
+            Settings.showTranslation && lyrics.translations.isEmpty() && own.isEmpty() ->
+                Text("La letra ya está en tu idioma", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(10.dp))
+        FilterChip(
+            selected = Settings.showTranslation,
+            onClick = { Settings.showTranslation = !Settings.showTranslation; Settings.save() },
+            label = { Text("Traducción") }
+        )
+    }
+    LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 60.dp)) {
         itemsIndexed(lyrics.lines) { i, line ->
             val color by animateColorAsState(
                 when {
@@ -90,7 +127,8 @@ private fun LyricsPanel(lyrics: Lyrics?, state: PlayerState) {
                     else -> MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f)
                 }
             )
-            val translation = if (Settings.showTranslation) translationFor(lyrics, line) else null
+            val translation = if (!Settings.showTranslation) null
+            else translationFor(lyrics, line) ?: own[if (lyrics.synced) line.timeMs else i.toLong()]?.takeIf { it.trim() != line.text.trim() }
             Column(
                 Modifier.fillMaxWidth().then(
                     if (lyrics.synced && line.timeMs >= 0) Modifier.clickable { client.seek(line.timeMs) } else Modifier
@@ -107,6 +145,7 @@ private fun LyricsPanel(lyrics: Lyrics?, state: PlayerState) {
                 }
             }
         }
+    }
     }
 }
 

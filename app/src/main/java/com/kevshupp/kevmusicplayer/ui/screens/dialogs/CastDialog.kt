@@ -25,23 +25,30 @@ import com.kevshupp.kevmusicplayer.data.cast.CastController
 
 // La lista de TVs y su control están en la hoja de Dispositivos (DevicesDialog.kt).
 
-/** El sistema solo dibuja su barra para el volumen del teléfono; la del Chromecast la pone la app. */
+/** El sistema solo dibuja su barra para el volumen del teléfono; la del Chromecast y la del PC las pone la app. */
 @Composable
 fun CastVolumeIndicator() {
     val change by CastController.volumeChange.collectAsState()
+    val pcChange by com.kevshupp.kevmusicplayer.data.remote.PcRemote.volumeChange.collectAsState()
+    VolumeBar(change?.level, change?.at, Icons.Rounded.CastConnected, "Volumen de la TV")
+    VolumeBar(pcChange?.first, pcChange?.second, Icons.Rounded.Computer, "Volumen del PC")
+}
+
+@Composable
+private fun VolumeBar(value: Float?, at: Long?, icon: androidx.compose.ui.graphics.vector.ImageVector, description: String) {
     var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(change) {
-        if (change == null) return@LaunchedEffect
+    LaunchedEffect(at) {
+        if (at == null) return@LaunchedEffect
         visible = true
         kotlinx.coroutines.delay(1500)
         visible = false
     }
-    val level = change?.level ?: 0f
+    val level = value ?: 0f
     androidx.compose.animation.AnimatedVisibility(visible, enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
         Box(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 16.dp), contentAlignment = Alignment.TopCenter) {
             Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceVariant, tonalElevation = 6.dp, shadowElevation = 6.dp) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.CastConnected, "Volumen de la TV", Modifier.size(20.dp))
+                    Icon(icon, description, Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))
                     LinearProgressIndicator(progress = { level }, modifier = Modifier.width(150.dp))
                     Spacer(Modifier.width(10.dp))

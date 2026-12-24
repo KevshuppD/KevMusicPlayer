@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -58,8 +59,12 @@ object TelegramPc {
 
     val configured: Boolean get() = BuildInfo.TELEGRAM_API_ID != 0 && BuildInfo.TELEGRAM_API_HASH.isNotBlank()
 
-    /** Hubo una sesión iniciada en este PC (no hace falta abrir TDLib para saberlo). */
-    val hasSession: Boolean get() = File(dir, "td.binlog").exists()
+    /**
+     * La sesión de este PC llegó a iniciarse (no hace falta abrir TDLib para saberlo). `td.binlog` no sirve: existe
+     * desde que se abre TDLib, aunque nunca se escriba el número.
+     */
+    val hasSession: Boolean get() = sessionMark.exists()
+    private val sessionMark = File(dir, "session_ok")
 
     /** @usuario del bot: el de Ajustes del PC o, si está vacío, el que informa el teléfono. */
     val bot: String get() = Settings.telegramBot.ifBlank { phoneBot }
@@ -111,6 +116,12 @@ object TelegramPc {
 
     private suspend fun onAuth(c: TdlClient, s: AuthorizationState) {
         if (client !== c) return
+        // Antes de publicar el estado: quien lo observa lee [hasSession]
+        when (s) {
+            is AuthorizationStateReady -> runCatching { sessionMark.createNewFile() }
+            is AuthorizationStateWaitPhoneNumber, is AuthorizationStateLoggingOut -> sessionMark.delete()
+            else -> {}
+        }
         _state.value = when (s) {
             is AuthorizationStateWaitTdlibParameters -> {
                 dir.mkdirs()
@@ -191,6 +202,12 @@ object TelegramPc {
                 withTimeout(90_000) {
                     c.newMessageUpdates
                         .filter { it.message.chatId == chatId && !it.message.isOutgoing }
+                        .onEach {
+                            val text = (it.message.content as? MessageText)?.text?.text
+                            if (text?.contains("temporarily unavailable", ignoreCase = true) == true) {
+                                throw java.io.IOException("El bot dice que Deezer no está disponible ahora")
+                            }
+                        }
                         .mapNotNull { audioOf(it.message.content) }
                         .first { durationSec <= 0 || it.second <= 0 || abs(it.second - durationSec) <= 5 }
                 }
