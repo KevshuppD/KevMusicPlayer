@@ -573,7 +573,7 @@ class RemoteClient(private val scope: CoroutineScope) {
             val active = _onPc.value && st != null
             val key = "${CloudSession.uid}|$active|${st?.id}|${st?.playing}|${st?.volume}|${st?.shuffle}|${st?.repeat}|${st?.duration}"
             val jumped = last != null && st != null && kotlin.math.abs(st.positionAt(now) - last.positionAt(now)) > 3000
-            if (CloudSession.uid != null && (key != lastKey || jumped || now - lastAt > if (st?.playing == true) 10_000 else 30_000)) {
+            if (CloudSession.uid != null && (key != lastKey || jumped || now - lastAt > if (active) 10_000 else 30_000)) {
                 val node = JSONObject().put("kind", "pc").put("name", clientName).put("active", active)
                     .put("seen", JSONObject().put(".sv", "timestamp"))
                 if (active) node.put(

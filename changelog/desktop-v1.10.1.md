@@ -1,0 +1,2 @@
+- **Corregido:** al cerrar la app, el teléfono podía seguir mostrando que sonaba en este PC. Ahora avisa que se cerró
+- Requiere KevMusicPlayer 1.27.1 en el teléfono

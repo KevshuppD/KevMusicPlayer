@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -55,7 +57,25 @@ object CloudRemote {
     private class Write(val method: String, val path: String, val body: JSONObject?)
     private val writes = Channel<Write>(Channel.UNLIMITED)
 
+    @Volatile private var closing = false
+
+    /** Al cerrarse la app se borra de la nube, o el teléfono la seguiría viendo sonar. */
+    private fun sayGoodbye() {
+        closing = true
+        runCatching {
+            runBlocking {
+                withTimeoutOrNull(4000) {
+                    val url = url("/devices/$deviceId") ?: return@withTimeoutOrNull
+                    val quick = http.newBuilder().callTimeout(3, TimeUnit.SECONDS).build()
+                    quick.newCall(Request.Builder().url(url).delete().build()).execute()
+                        .use { System.err.println("Control por la nube: aviso de cierre, HTTP ${it.code}") }
+                }
+            }
+        }
+    }
+
     init {
+        Runtime.getRuntime().addShutdownHook(Thread(::sayGoodbye))
         scope.launch { listen() }
         // Las escrituras salen en orden (pausa antes que posición)
         scope.launch {
@@ -77,7 +97,7 @@ object CloudRemote {
         return "$DATABASE_URL/users/$uid$path.json?auth=$token"
     }
 
-    fun publish(node: JSONObject) { writes.trySend(Write("PUT", "/devices/$deviceId", node)) }
+    fun publish(node: JSONObject) { if (!closing) writes.trySend(Write("PUT", "/devices/$deviceId", node)) }
     fun remove() { writes.trySend(Write("DELETE", "/devices/$deviceId", null)) }
 
     /** false si no hay teléfono en línea. */

@@ -220,7 +220,8 @@ class RemoteControlServer(
         if (server != null) return
         pairingCode.value = newPairingCode()
         try {
-            server = Server().also { it.start(0, true) } // sin timeout: el WebSocket puede estar inactivo minutos
+            // El PC manda un ping cada 5 s: sin nada en 30 s se cayó (wifi, suspensión) y se cierra su conexión
+            server = Server().also { it.start(30_000, true) }
         } catch (e: IOException) {
             TelemetryLogger.logWarn(context, "RemoteControl", "No se pudo abrir el puerto $PORT: ${e.message}")
             server = null

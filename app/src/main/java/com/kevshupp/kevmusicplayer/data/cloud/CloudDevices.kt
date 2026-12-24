@@ -73,6 +73,9 @@ class CloudDevices(
     /** Había algún PC en línea la última vez: sin ninguno no se sube nada. */
     private var watched = false
     private var connectedListener: ValueEventListener? = null
+    private var offsetListener: ValueEventListener? = null
+    /** Diferencia con la hora del servidor: `seen` viene con la suya y el plazo es corto. */
+    private var serverOffset = 0L
     /** Índice de la biblioteca para [resolve]; se descarta cuando cambia. */
     private var libraryIndex: Pair<Map<Long, AudioFile>, Map<String, AudioFile>>? = null
 
@@ -100,15 +103,20 @@ class CloudDevices(
                 playerProvider()?.let { if (it !== listeningPlayer) { listeningPlayer = it; it.addListener(playerListener) } }
                 publish()
                 refresh()
-                delay(if (playerProvider()?.isPlaying == true) 10_000 else 30_000)
+                // Mostrando un PC se revisa seguido, para notar pronto que se cerró
+                delay(if (shownPc != null) 5_000 else if (playerProvider()?.isPlaying == true) 10_000 else 30_000)
             }
         }
         jobs += scope.launch(Dispatchers.Main) {
             AppDatabase.getDatabase(context).audioDao().observeLibrarySignature().distinctUntilChanged().collect { libraryIndex = null }
         }
         jobs += scope.launch { RemoteControlServer.handoffRequests.collect { send(it, JSONObject().put("type", "handoff")) } }
-        jobs += scope.launch {
-            RemoteControlServer.handoffBackRequests.collect { send(it, JSONObject().put("type", "handoffBack")) }
+        jobs += scope.launch(Dispatchers.Main) {
+            RemoteControlServer.handoffBackRequests.collect {
+                send(it, JSONObject().put("type", "handoffBack"))
+                // El teléfono se suelta ya: si el PC no responde (se cerró) no queda atrapado como control remoto
+                release(8_000)
+            }
         }
         jobs += scope.launch {
             RemoteControlServer.pcCommands.collect { (name, cmd) -> send(name, JSONObject(cmd.toString()).put("type", "pcCmd")) }
@@ -130,6 +138,7 @@ class CloudDevices(
             devicesListener?.let { r.child("devices").removeEventListener(it) }
             commandsListener?.let { r.child("commands/$deviceId").removeEventListener(it) }
             connectedListener?.let { r.root.child(".info/connected").removeEventListener(it) }
+            offsetListener?.let { r.root.child(".info/serverTimeOffset").removeEventListener(it) }
         }
         root = null
         pcs = emptyList()
@@ -144,6 +153,13 @@ class CloudDevices(
                 r.child("devices/$deviceId").onDisconnect().removeValue()
                 sentQueue = null
                 publish()
+            }
+
+            override fun onCancelled(error: DatabaseError) {}
+        })
+        offsetListener = r.root.child(".info/serverTimeOffset").addValueEventListener(object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                serverOffset = (snapshot.value as? Number)?.toLong() ?: 0L
             }
 
             override fun onCancelled(error: DatabaseError) {}
@@ -224,7 +240,15 @@ class CloudDevices(
         }
     }
 
-    private fun online(pc: Pc) = System.currentTimeMillis() - pc.data.optLong("seen") < 90_000
+    /** Un PC con algo cargado avisa cada 10 s; si se cerró de golpe, a los 45 s deja de contar. */
+    private fun online(pc: Pc) =
+        System.currentTimeMillis() + serverOffset - pc.data.optLong("seen") < if (pc.data.optBoolean("active")) 45_000 else 90_000
+
+    private fun release(ignoreMs: Long) {
+        ignorePlaybackUntil = System.currentTimeMillis() + ignoreMs
+        RemoteControlServer.pcPlayback.value = null
+        shownPc = null
+    }
     private fun onLan(name: String) = name in RemoteControlServer.connectedClients.value
 
     /** Lleva a los flujos de la interfaz los PCs en línea y lo que suena en ellos. */
@@ -300,9 +324,7 @@ class CloudDevices(
             }
             "playIds" -> {
                 // La música vuelve al teléfono: deja de ser control remoto antes de que suene
-                ignorePlaybackUntil = System.currentTimeMillis() + 5000
-                RemoteControlServer.pcPlayback.value = null
-                shownPc = null
+                release(5_000)
                 val (items, index) = withContext(Dispatchers.IO) { resolve(msg.optJSONArray("songs") ?: JSONArray(), msg.optInt("index")) }
                 if (items.isEmpty()) return
                 player.shuffleModeEnabled = false
