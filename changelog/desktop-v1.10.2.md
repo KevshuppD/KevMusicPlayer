@@ -1,0 +1,4 @@
+- **Más fluido en Linux:** en pantallas de más de 60 Hz la app se quedaba en unos 66 cuadros por segundo; ahora sigue a la pantalla (medido: 100 fps a 100 Hz)
+- **Menos tirones:** la limpieza de memoria que se hacía cada 30 s ya no detiene la app
+- **Panel:** actualizar ya no debería soltar el icono fijado. Al pasar a esta versión todavía puede ocurrir una última vez
+- **Corregido:** el reinicio tras actualizar podía no abrir la versión nueva
