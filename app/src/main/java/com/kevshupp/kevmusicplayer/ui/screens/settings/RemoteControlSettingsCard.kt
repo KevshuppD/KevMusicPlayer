@@ -24,6 +24,7 @@ import com.kevshupp.kevmusicplayer.data.remote.RemoteControlServer
 fun RemoteControlSettingsCard(context: android.content.Context, getLocalized: (String, String) -> String) {
     val prefs = remember { context.getSharedPreferences("settings_prefs", android.content.Context.MODE_PRIVATE) }
     var enabled by remember { mutableStateOf(RemoteControlServer.isEnabled(context)) }
+    com.kevshupp.kevmusicplayer.ui.screens.dialogs.RequestLocalNetwork(enabled)
     val code by RemoteControlServer.pairingCode.collectAsState()
     val connected by RemoteControlServer.connectedClients.collectAsState()
     var paired by remember { mutableStateOf(RemoteControlServer.pairedDevices(context).values.toList()) }

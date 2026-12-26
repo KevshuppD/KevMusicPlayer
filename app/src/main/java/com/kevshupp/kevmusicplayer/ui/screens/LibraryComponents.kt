@@ -1100,7 +1100,7 @@ private fun PlaylistListRow(
             }
             when {
                 isFavorites -> Icon(com.kevshupp.kevmusicplayer.ui.theme.px(Icons.Rounded.Favorite), contentDescription = null, tint = Color(0xFFFF4081), modifier = Modifier.padding(horizontal = 10.dp).size(20.dp))
-                isSmart -> Icon(com.kevshupp.kevmusicplayer.ui.theme.px(Icons.Rounded.AutoAwesome), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 10.dp).size(20.dp))
+                isSmart && !name.startsWith(com.kevshupp.kevmusicplayer.playback.BLEND_PREFIX) -> Icon(com.kevshupp.kevmusicplayer.ui.theme.px(Icons.Rounded.AutoAwesome), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 10.dp).size(20.dp))
                 else -> Box {
                     IconButton(onClick = { expandedMenu = true }) {
                         Icon(Icons.Rounded.MoreVert, contentDescription = "Opciones", tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f))
@@ -1132,6 +1132,8 @@ fun PlaylistGridView(
     var showCreateDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
     var isSmartDialog by remember { mutableStateOf(false) }
+    var isBlendDialog by remember { mutableStateOf(false) }
+    var blendFriend by remember { mutableStateOf<com.kevshupp.kevmusicplayer.data.social.FriendProfile?>(null) }
     var selectedRule by remember { mutableStateOf(com.kevshupp.kevmusicplayer.playback.SmartPlaylistRule.MOST_PLAYED) }
     var limitInput by remember { mutableStateOf("50") }
     val selectedSongIds = remember { mutableStateListOf<Long>() }
@@ -1219,12 +1221,16 @@ fun PlaylistGridView(
                     // Type selector: two large cards instead of a small switch
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         listOf(
-                            Triple(false, "Normal", "Eliges las canciones"),
-                            Triple(true, "Inteligente", "Se llena sola por reglas")
-                        ).forEach { (smartOption, label, hint) ->
-                            val selected = isSmartDialog == smartOption
+                            Triple(0, "Normal", "Eliges las canciones"),
+                            Triple(1, "Inteligente", "Se llena sola por reglas"),
+                            Triple(2, "Fusión", "Tú y un amigo")
+                        ).forEach { (type, label, hint) ->
+                            val selected = type == if (isBlendDialog) 2 else if (isSmartDialog) 1 else 0
                             Surface(
-                                onClick = { isSmartDialog = smartOption },
+                                onClick = {
+                                    isSmartDialog = type == 1
+                                    isBlendDialog = type == 2
+                                },
                                 shape = RoundedCornerShape(18.dp),
                                 color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
                                 border = BorderStroke(
@@ -1233,9 +1239,13 @@ fun PlaylistGridView(
                                 ),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)) {
                                     Icon(
-                                        imageVector = if (smartOption) com.kevshupp.kevmusicplayer.ui.theme.px(Icons.Rounded.AutoAwesome) else Icons.Rounded.QueueMusic,
+                                        imageVector = when (type) {
+                                            1 -> com.kevshupp.kevmusicplayer.ui.theme.px(Icons.Rounded.AutoAwesome)
+                                            2 -> Icons.Rounded.Group
+                                            else -> Icons.Rounded.QueueMusic
+                                        },
                                         contentDescription = null,
                                         tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                                         modifier = Modifier.size(22.dp)
@@ -1250,6 +1260,25 @@ fun PlaylistGridView(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
+                    if (isBlendDialog) {
+                        val friends = viewModel?.friends?.value.orEmpty()
+                        if (friends.isEmpty()) {
+                            Text(
+                                "Primero agrega amigos desde tu perfil.",
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                            )
+                        }
+                        friends.forEach { friend ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { blendFriend = friend }.padding(vertical = 4.dp)
+                            ) {
+                                RadioButton(selected = blendFriend == friend, onClick = { blendFriend = friend })
+                                Text(friend.name, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                    } else {
                     OutlinedTextField(
                         value = newPlaylistName,
                         onValueChange = { newPlaylistName = it },
@@ -1607,6 +1636,8 @@ fun PlaylistGridView(
                         }
                     }
 
+                    }
+
                     Spacer(modifier = Modifier.height(14.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
@@ -1617,9 +1648,14 @@ fun PlaylistGridView(
                             Text("Cancelar", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f))
                         }
                         Button(
-                            enabled = newPlaylistName.isNotBlank(),
+                            enabled = if (isBlendDialog) blendFriend != null else newPlaylistName.isNotBlank(),
                     onClick = {
-                        if (newPlaylistName.isNotBlank()) {
+                        if (isBlendDialog) {
+                            blendFriend?.let { viewModel?.createBlend(it) }
+                            blendFriend = null
+                            isBlendDialog = false
+                            showCreateDialog = false
+                        } else if (newPlaylistName.isNotBlank()) {
                             if (isSmartDialog) {
                                 val limit = limitInput.toIntOrNull() ?: 50
                                 if (isAdvancedRules) {
@@ -1845,7 +1881,7 @@ fun PlaylistGridView(
                             ) {
                                 Icon(com.kevshupp.kevmusicplayer.ui.theme.px(Icons.Rounded.Favorite), contentDescription = "Favoritos", tint = Color(0xFFFF4081), modifier = Modifier.size(14.dp))
                             }
-                        } else if (isSmart) {
+                        } else if (isSmart && !name.startsWith(com.kevshupp.kevmusicplayer.playback.BLEND_PREFIX)) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
@@ -1902,7 +1938,7 @@ fun PlaylistGridView(
                     }
                 }
 
-                if (!isSmart && !isFavorites) {
+                if ((!isSmart || name.startsWith(com.kevshupp.kevmusicplayer.playback.BLEND_PREFIX)) && !isFavorites) {
                     DropdownMenu(
                         expanded = expandedMenu,
                         onDismissRequest = { expandedMenu = false },

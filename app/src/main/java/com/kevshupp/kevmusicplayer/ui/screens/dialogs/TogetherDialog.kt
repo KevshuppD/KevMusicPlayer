@@ -40,7 +40,7 @@ private val NEARBY_PERMISSIONS = arrayOf(
     Manifest.permission.BLUETOOTH_ADVERTISE,
     Manifest.permission.BLUETOOTH_CONNECT,
     Manifest.permission.NEARBY_WIFI_DEVICES
-)
+) + if (needsLocalNetworkPermission) arrayOf(LOCAL_NETWORK_PERMISSION) else emptyArray()
 
 /** Escuchar juntos: primero pregunta si están juntos o a distancia, luego si comparte o se une. */
 @OptIn(ExperimentalMaterial3Api::class)

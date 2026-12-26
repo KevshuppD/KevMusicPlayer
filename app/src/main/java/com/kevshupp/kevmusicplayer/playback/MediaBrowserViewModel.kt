@@ -2043,6 +2043,8 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
         triggerAutoSync()
     }
     fun deletePlaylist(name: String) {
+        // Una fusión no es una lista guardada: eliminarla es dejar de mostrarla
+        blends.value[name]?.let { setBlendChosen(it.friend.uid, false); return }
         playlistManager.deletePlaylist(name)
         realtimePlaylists.onPlaylistDeleted(name)
         triggerAutoSync()
@@ -2053,8 +2055,19 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
     /** Por nombre de lista, para marcar de quién es cada canción. */
     val blends = mutableStateOf<Map<String, com.kevshupp.kevmusicplayer.data.social.BlendList>>(emptyMap())
 
+    /** Amigos aceptados, para elegir con quién crear una fusión. */
+    val friends = mutableStateOf<List<com.kevshupp.kevmusicplayer.data.social.FriendProfile>>(emptyList())
+
     init {
         viewModelScope.launch { followBlends() }
+    }
+
+    fun createBlend(friend: com.kevshupp.kevmusicplayer.data.social.FriendProfile) = setBlendChosen(friend.uid, true)
+
+    private fun setBlendChosen(friendUid: String, chosen: Boolean) {
+        val uid = cloudUser.value?.uid ?: return
+        com.kevshupp.kevmusicplayer.data.social.BlendBuilder.setChosen(getApplication(), uid, friendUid, chosen)
+        blendRefresh.value = System.currentTimeMillis()
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -2062,6 +2075,7 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
         val telegram = com.kevshupp.kevmusicplayer.data.telegram.TelegramMusicClient
         cloudUser.distinctUntilChangedBy { it?.takeIf { u -> u.isAuthenticated }?.uid }.collectLatest { user ->
             if (user == null || !user.isAuthenticated) {
+                this@MediaBrowserViewModel.friends.value = emptyList()
                 showBlends(emptyList())
                 return@collectLatest
             }
@@ -2075,6 +2089,11 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
             kotlinx.coroutines.flow.combine(friends, onDemandReady, blendRefresh, androidx.compose.runtime.snapshotFlow { localAudioFiles.size }) { f, _, _, size -> f to size }
                 .conflate()
                 .collect { (list, size) ->
+                    this@MediaBrowserViewModel.friends.value = list
+                    // Las recién creadas aparecen ya, mientras se arman
+                    val chosen = com.kevshupp.kevmusicplayer.data.social.BlendBuilder.chosen(getApplication(), user.uid)
+                    val shown = blends.value.values.associateBy { it.friend.uid }
+                    showBlends(list.filter { it.uid in chosen }.map { shown[it.uid] ?: com.kevshupp.kevmusicplayer.data.social.BlendList(it, problem = "Preparando…") })
                     // Espera a que la biblioteca termine de cargar
                     kotlinx.coroutines.delay(3000)
                     if (size > 0) rebuildBlends(user.uid, list)
@@ -2099,7 +2118,17 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
             val mine = com.kevshupp.kevmusicplayer.data.social.Blend.taste(local, liked)
             // Con las estadísticas fuera de la sincronización no se comparte nada
             if (shareStats) quietly { builder.publishTaste(app, uid, friends.size, mine) }
-            friends.mapNotNull { friend -> quietly { builder.build(app, uid, friend, mine, local) } }
+            val chosen = builder.chosen(app, uid)
+            friends.filter { it.uid in chosen }.map { friend ->
+                try {
+                    builder.build(app, uid, friend, mine, local)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    com.kevshupp.kevmusicplayer.data.TelemetryLogger.logError(app, "Blend", "No se pudo armar la fusión", e)
+                    com.kevshupp.kevmusicplayer.data.social.BlendList(friend, problem = "Error: ${e.localizedMessage}")
+                }
+            }
         }
         showBlends(built)
     }

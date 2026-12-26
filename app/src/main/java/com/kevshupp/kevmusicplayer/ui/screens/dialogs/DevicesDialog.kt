@@ -65,6 +65,8 @@ fun DevicesDialog(
     /** La hoja sale del lado donde está el botón: arriba desde Inicio, abajo desde el reproductor. */
     fromTop: Boolean = false
 ) {
+    RequestLocalNetwork()
+
     // Desde arriba, al cerrar primero sube y luego se quita
     val shown = remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
     val close: () -> Unit = { if (fromTop) shown.targetState = false else onDismiss() }

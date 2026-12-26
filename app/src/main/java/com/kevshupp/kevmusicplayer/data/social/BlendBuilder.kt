@@ -12,7 +12,13 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 /** [from]: de quién es cada canción de la mezcla, por id. */
-data class BlendList(val friend: FriendProfile, val songs: List<AudioFile>, val from: Map<Long, BlendFrom>)
+/** [problem]: por qué todavía no tiene canciones; se muestra en la tarjeta. */
+data class BlendList(
+    val friend: FriendProfile,
+    val songs: List<AudioFile> = emptyList(),
+    val from: Map<Long, BlendFrom> = emptyMap(),
+    val problem: String? = null
+)
 
 /**
  * Convierte la mezcla de gustos en canciones que se pueden reproducir: las locales y, para las del amigo que no
@@ -21,7 +27,15 @@ data class BlendList(val friend: FriendProfile, val songs: List<AudioFile>, val 
 object BlendBuilder {
     private const val PREFS = "blend_prefs"
     private const val VERSION = 1
-    private const val MIN_SONGS = 3
+    private const val MIN_SONGS = 1
+
+    /** Las fusiones que creó el usuario (uid de cada amigo). Solo esas se muestran. */
+    fun chosen(context: Context, uid: String): Set<String> = prefs(context).getStringSet("chosen_$uid", emptySet()).orEmpty().toSet()
+
+    fun setChosen(context: Context, uid: String, friendUid: String, chosen: Boolean) {
+        val current = chosen(context, uid)
+        prefs(context).edit().putStringSet("chosen_$uid", if (chosen) current + friendUid else current - friendUid).apply()
+    }
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -34,8 +48,7 @@ object BlendBuilder {
         prefs(context).edit().putString("published_$uid", stamp).apply()
     }
 
-    /** Null si todavía no hay nada que mezclar (el amigo aún no publicó sus gustos). */
-    suspend fun build(context: Context, uid: String, friend: FriendProfile, mine: List<TasteSong>, local: List<AudioFile>): BlendList? {
+    suspend fun build(context: Context, uid: String, friend: FriendProfile, mine: List<TasteSong>, local: List<AudioFile>): BlendList {
         val day = HomeMixes.localDay(System.currentTimeMillis())
         val enabled = OnDemandTracks.isEnabled(context)
         val ready = enabled && TelegramMusicClient.isReady
@@ -49,7 +62,7 @@ object BlendBuilder {
         }
 
         val theirs = Friends.fetchTaste(friend.uid)
-        if (theirs.isEmpty()) return null
+        if (theirs.isEmpty()) return BlendList(friend, problem = "Falta que ${friend.name.substringBefore(' ')} abra la app")
         // Que la rotación sea distinta con cada amigo
         val picks = Blend.mix(mine, theirs, day * 31 + friend.uid.hashCode())
 
@@ -74,7 +87,9 @@ object BlendBuilder {
                 from[song.id] = pick.from
             }
         }
-        if (songs.size < MIN_SONGS) return null
+        if (songs.size < MIN_SONGS) {
+            return BlendList(friend, problem = if (!enabled) "Activa bajo demanda" else if (!ready) "Esperando a Telegram" else "No se encontraron canciones")
+        }
         // Si no se encontró ninguna de las remotas, seguramente no había red: no se guarda y se reintenta
         if (remoteWanted == 0 || remoteFound > 0) {
             val ids = songs.joinToString(",") { "${it.id}:${from.getValue(it.id).name}" }

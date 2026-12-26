@@ -278,6 +278,11 @@ fun AppNavigation() {
 
     BackgroundRestrictionWarning()
 
+    // Con el control desde el PC activado, sin el permiso de red local (Android 17) el PC no llega al teléfono
+    com.kevshupp.kevmusicplayer.ui.screens.dialogs.RequestLocalNetwork(
+        initialScreen == Screen.Home && settingsPrefs.getBoolean("remote_enabled", false)
+    )
+
     val friendCode by com.kevshupp.kevmusicplayer.data.social.Friends.pendingCode.collectAsState()
     friendCode?.let { code ->
         val cloudUser by viewModel.cloudUser.collectAsState()

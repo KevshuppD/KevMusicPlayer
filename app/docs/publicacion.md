@@ -1,5 +1,7 @@
 # Compilación y publicación (§7)
 
+> **R8 y reflexión (26/12/2026):** con AGP 9, `-keep class X` no conserva el constructor. La 1.28.0 se cerraba al escanear un QR (registradores de ML Kit sin `<init>()`); revisar `outputs/mapping/release/usage.txt` al añadir una librería que cree clases por reflexión.
+
 > Parte de `app.md` (índice en `/app.md`). R8, Baseline Profile, script de release y GitHub Actions.
 
 ---

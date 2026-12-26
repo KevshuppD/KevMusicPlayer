@@ -72,3 +72,9 @@
 
 # NanoHTTPD (servidor de KevMusic Desktop)
 -keep class fi.iki.elonen.** { *; }
+
+# ML Kit (escáner de QR de Amigos) crea sus registradores por reflexión. Con AGP 9, conservar la clase ya no
+# conserva el constructor: sin esta regla la 1.28.0 se cerraba al escanear.
+-keep class * implements com.google.firebase.components.ComponentRegistrar {
+    public <init>();
+}

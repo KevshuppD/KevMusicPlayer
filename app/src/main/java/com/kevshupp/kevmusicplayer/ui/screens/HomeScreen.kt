@@ -439,7 +439,7 @@ fun HomeScreen(
                 // Mezclas automáticas y listas inteligentes, con portada de las carátulas de sus canciones
                 val blends = viewModel?.blends?.value.orEmpty()
                 // Las fusiones van primero; el resto conserva su orden
-                val smartLists = viewModel?.smartPlaylists?.filterValues { it.isNotEmpty() }.orEmpty()
+                val smartLists = viewModel?.smartPlaylists?.filter { it.value.isNotEmpty() || it.key in blends }.orEmpty()
                     .entries.sortedByDescending { it.key in blends }.associate { it.key to it.value }
                 val discovery = rememberWeeklyDiscovery(viewModel, audioFiles)
                 // Fuera de la fila: el diálogo no debe cerrarse si la tarjeta sale de pantalla
@@ -492,12 +492,14 @@ fun HomeScreen(
                             val songs = smartLists[name].orEmpty()
                             HomeMixCard(
                                 title = name,
-                                subtitle = (if (name in blends) (if (isEs) "Vuestros gustos · " else "Your blend · ")
+                                subtitle = blends[name]?.problem ?: (if (name in blends) (if (isEs) "Vuestros gustos · " else "Your blend · ")
                                     else if (isEs) "Lista inteligente · " else "Smart playlist · ") + songs.size,
                                 songs = songs,
                                 smart = true,
                                 onClick = {
-                                    if (viewModel != null) {
+                                    val problem = blends[name]?.problem
+                                    if (problem != null) android.widget.Toast.makeText(context, problem, android.widget.Toast.LENGTH_LONG).show()
+                                    else if (viewModel != null) {
                                         viewModel.homePlaylist.value = name
                                     }
                                 }
