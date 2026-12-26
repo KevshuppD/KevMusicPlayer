@@ -83,6 +83,8 @@ com/kevshupp/kevmusicplayer/
 │       ├── ClipHistory.kt               # Historial de videos creados (filesDir/clips)
 │       └── BackupManager.kt             # Exportación e importación de copias de seguridad locales
 │
+├── data/social/                         # Amigos y fusión (Friends, FriendNfc, Blend, BlendBuilder)
+│
 ├── widget/                              # Widgets del Sistema Android
 │   ├── MusicWidget.kt                   # Widget interactivo para pantalla de inicio
 │   ├── MusicWidgetReceiver.kt           # Receptor de eventos de widget
@@ -105,6 +107,8 @@ com/kevshupp/kevmusicplayer/
     │   ├── ArtistOnlineSection.kt       # Perfil de artista en línea y álbumes de Deezer
     │   ├── dialogs/                     # Diálogos modales
     │   │   ├── AddSongsToPlaylistDialog.kt, DeleteSongDialog.kt, SaveQueueDialog.kt
+    │   │   ├── FriendsDialog.kt             # Amigos: código, QR, NFC y solicitudes
+    │   │   ├── LocalNetworkPermission.kt    # Permiso de red local de Android 17
     │   │   ├── ClipHistoryHost.kt, CastDialog.kt, FileOperationDialogs.kt, SoulseekDialog.kt
     │   │   ├── SongRepairComponents.kt  # Botón y estado de "volver a descargar"
     │   │   ├── ShareClipDialog.kt       # Selector y generador interactivo de fragmentos en video con letras

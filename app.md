@@ -27,6 +27,7 @@ Mapa revisado el 02/11/2026 (v1.16.0) y retocado hasta la v1.24.1. El porqué de
 | Controlar el PC (todo control nuevo pasa por aquí) | `data/remote/PcRemote.kt`, `data/cloud/CloudDevices.kt` (`docs/nube.md`, `docs/dispositivos.md`) |
 | Cola y aleatorio | `QueueManager`, `ViewModel.playFile/shuffleAll/toggleShuffle` |
 | Listas e inteligentes | `PlaylistManager`, `SmartRules`, `RealtimePlaylistSync` |
+| Amigos y fusión | `data/social/` (`Friends`, `Blend`, `BlendBuilder`, `FriendNfc`), `FriendsDialog.kt`, `ViewModel.followBlends` (`docs/nube.md`; reglas en `docs/firestore-amigos.rules`) |
 | Carátulas | `AlbumArtLoader.kt` (`rememberAlbumArt`, `decodeAlbumArtFromSources`), `AudioIOHelpers` (`findSavedCoverFile`) |
 | Escribir etiquetas o mover archivos | `AudioIOHelpers`, `TagEditorManager`, `StorageToolsManager` (leer §D.4 antes) |
 | Letras | `LyricsRepository`, `LyricsTranslator`, `BatchLyricsManager`, `ViewModel.fetchLyricsForCurrentSong`, `ScrollingLyricsView` en `PlayerComponents.kt` |
