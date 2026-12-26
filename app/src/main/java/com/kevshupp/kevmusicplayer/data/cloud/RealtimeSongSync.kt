@@ -65,7 +65,8 @@ object RealtimeSongSync {
         startJob = scope.launch {
             if (!prefs(app).getBoolean(migratedKey(userId), false)) {
                 try {
-                    migrate(app, userId)
+                    // Sin escanear aún: se repite tras el escaneo (marcarla unida aquí perdía el historial)
+                    if (!migrate(app, userId)) return@launch
                 } catch (e: Exception) {
                     TelemetryLogger.logError(app, "RealtimeSync", "No se pudo unir estadísticas y letras con la nube: ${e.message}", e)
                     return@launch
@@ -213,8 +214,9 @@ object RealtimeSongSync {
         }
     }
 
-    private suspend fun migrate(context: Context, userId: String) = mutex.withLock {
+    private suspend fun migrate(context: Context, userId: String): Boolean = mutex.withLock {
         val dao = AppDatabase.getDatabase(context).audioDao()
+        if (dao.getAllAudioFilesLightweight().isEmpty()) return@withLock false
         val remote = collection(userId).get(com.google.firebase.firestore.Source.SERVER).await().documents
             .associateBy { it.getString("key").orEmpty() }
         val local = dao.getAllAudioFiles()
@@ -256,6 +258,7 @@ object RealtimeSongSync {
             .putLong(lastSeenKey(userId), System.currentTimeMillis() - 60_000L)
             .apply()
         TelemetryLogger.logInfo(context, "RealtimeSync", "Estadísticas y letras unidas con la nube: ${writes.size} subidas, ${merged.size} en la nube")
+        true
     }
 
     private fun listen(context: Context, userId: String) {

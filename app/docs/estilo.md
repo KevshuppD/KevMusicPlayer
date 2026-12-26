@@ -1,5 +1,8 @@
 # Estilo visual (§6)
 
+**Tamaño (25/12/2026):** `ui/theme/UiScale.kt` ajusta densidad y letra en `MainActivity.attachBaseContext` (`settings_prefs/ui_scale`, 0 = automático según el ancho frente a 411 dp; `text_scale`). No va en la copia de la nube: es propio de cada pantalla. Los widgets no cambian. Ajustes recuerda la sección al recrearse (`activeCategory` guardable) y «Ver cómo queda en Inicio» abre `Screen.HomePreview`, un Inicio solo para mirar.
+
+
 > Parte de `app.md` (índice en `/app.md`). Temas, Pixel Retro, icono de la app, formas y Glassmorphism.
 
 ---

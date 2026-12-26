@@ -15,6 +15,24 @@ import java.io.OutputStream
 class BackupManager(
     private val audioDao: AudioDao
 ) {
+    companion object {
+        /**
+         * Ajustes de `settings_prefs` que viajan en la copia además de los de la lista fija. **Un ajuste nuevo se añade
+         * aquí.** Fuera a propósito: lo propio de cada teléfono (tamaño de interfaz y letra, dónde se guarda lo bajo
+         * demanda, calibración de Escuchar juntos) y compartir por Soulseek, que se activa a mano en cada uno.
+         */
+        private val PORTABLE_KEYS = listOf(
+            "launcher_icon_follows_theme", "pixel_font", "pixel_icons", "pixel_album_art", "pixel_album_art_level",
+            "pixel_album_art_palette", "library_layout_mode", "library_song_style", "playlist_view_mode",
+            "telegram_enabled", "soulseek_enabled", "ondemand_enabled", "ondemand_cache_mb", "remote_enabled",
+            "cast_enabled", "together_enabled", "soulseek_upload_slots", "soulseek_format", "metadata_provider",
+            "charts_country", "update_auto_check", "update_auto_download", "telemetry_enabled",
+            "clip_template", "clip_format", "clip_quality", "clip_font", "clip_text_scale", "clip_uppercase",
+            "clip_background", "clip_waveform", "clip_fps", "clip_pixel_art", "clip_pixel_palette",
+            "clip_pixel_layout", "clip_pixel_scene"
+        )
+    }
+
     suspend fun exportBackup(
         context: Context,
         outputStream: OutputStream,
@@ -96,6 +114,23 @@ class BackupManager(
             settingsJson.put("ignore_transient_audio_focus", settingsPrefs.getBoolean("ignore_transient_audio_focus", true))
             settingsJson.put("pause_on_headphone_unplug", settingsPrefs.getBoolean("pause_on_headphone_unplug", true))
             
+            // El resto de ajustes, con su tipo; los que no se han tocado no van (quedan por defecto)
+            val more = JSONObject()
+            val all = settingsPrefs.all
+            PORTABLE_KEYS.forEach { key ->
+                val value = all[key] ?: return@forEach
+                val type = when (value) {
+                    is Boolean -> "b"
+                    is Int -> "i"
+                    is Long -> "l"
+                    is Float -> "f"
+                    is String -> "s"
+                    else -> return@forEach
+                }
+                more.put(key, JSONObject().put("t", type).put("v", value))
+            }
+            settingsJson.put("more", more)
+
             json.put("settings", settingsJson)
         }
 
@@ -383,6 +418,19 @@ class BackupManager(
             if (settingsJson.has("ignore_transient_audio_focus")) edit.putBoolean("ignore_transient_audio_focus", settingsJson.getBoolean("ignore_transient_audio_focus"))
             if (settingsJson.has("pause_on_headphone_unplug")) edit.putBoolean("pause_on_headphone_unplug", settingsJson.getBoolean("pause_on_headphone_unplug"))
             
+            settingsJson.optJSONObject("more")?.let { more ->
+                PORTABLE_KEYS.forEach { key ->
+                    val entry = more.optJSONObject(key) ?: return@forEach
+                    when (entry.optString("t")) {
+                        "b" -> edit.putBoolean(key, entry.getBoolean("v"))
+                        "i" -> edit.putInt(key, entry.getInt("v"))
+                        "l" -> edit.putLong(key, entry.getLong("v"))
+                        "f" -> edit.putFloat(key, entry.getDouble("v").toFloat())
+                        "s" -> edit.putString(key, entry.getString("v"))
+                    }
+                }
+            }
+
             edit.apply()
 
             // Restore tab configurations

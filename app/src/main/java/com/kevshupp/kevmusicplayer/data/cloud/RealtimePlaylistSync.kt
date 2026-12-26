@@ -11,6 +11,7 @@ import com.kevshupp.kevmusicplayer.data.AudioFile
 import com.kevshupp.kevmusicplayer.data.TelemetryLogger
 import com.kevshupp.kevmusicplayer.data.telegram.LibraryMatcher
 import java.security.MessageDigest
+import kotlin.math.abs
 
 /**
  * Listas de reproducción sincronizadas en tiempo real con Firestore, un documento por lista en
@@ -100,7 +101,8 @@ class RealtimePlaylistSync(
         // volver: la próxima vez se unen las listas en vez de reemplazarlas
         if (uid == null) markUnmerged()
         rememberKeys(songs)
-        val keys = songs.map(::songKey).filter { it.isNotBlank() }
+        val all = library() + temporaries()
+        val keys = songs.map { listKey(it, all) }.filter { it.isNotBlank() }
         if (keys.isEmpty()) return
         write(name) { ref ->
             ref.set(
@@ -116,9 +118,16 @@ class RealtimePlaylistSync(
     }
 
     fun onSongsRemoved(name: String, songs: List<AudioFile>) {
-        val current = songs.map(::songKey).filter { it.isNotBlank() }
+        val all = library() + temporaries()
+        val byId = all.associateBy { it.id }
+        val remaining = storedIds(name).mapNotNull { byId[it] }
+        @Suppress("UNCHECKED_CAST")
+        val remote = (lastSnapshot?.documents?.firstOrNull { it.getString("name") == name }?.get("songs") as? List<String>).orEmpty()
+        val current = songs.flatMap { keysToRemove(it, remaining, remote) }.filter { it.isNotBlank() }
         // También las claves antiguas de esas canciones: si queda una en la nube, el "me gusta" quitado vuelve
-        val keys = current + keyAliases(context).filterValues { it in current }.keys
+        // Una clave antigua que hoy es la de otra canción de la lista no se toca (la temporal del dúo se llamaba como la de Pánico)
+        val inUse = remaining.mapTo(HashSet(), ::songKey)
+        val keys = current + keyAliases(context).filter { (old, new) -> new in current && old !in inUse }.keys
         if (keys.isEmpty()) return
         write(name) { ref ->
             ref.set(
@@ -150,13 +159,14 @@ class RealtimePlaylistSync(
      */
     private fun migrateLocal(userId: String, snapshot: QuerySnapshot) {
         val remote = snapshot.documents.associateBy { it.getString("name").orEmpty() }
-        val byId = (library() + temporaries()).associateBy { it.id }
+        val all = library() + temporaries()
+        val byId = all.associateBy { it.id }
         val batch = firestore.batch()
         var writes = 0
         (prefs.getStringSet("playlist_names", emptySet()) ?: emptySet()).forEach { name ->
             val doc = remote[name]
             if (doc?.getBoolean("deleted") == true) return@forEach
-            val keys = storedIds(name).mapNotNull { byId[it] }.map(::songKey).filter { it.isNotBlank() }.distinct()
+            val keys = storedIds(name).mapNotNull { byId[it] }.map { listKey(it, all) }.filter { it.isNotBlank() }.distinct()
             val data = mutableMapOf<String, Any>("name" to name, "deleted" to false, "updatedAt" to FieldValue.serverTimestamp())
             if (keys.isNotEmpty()) data["songs"] = FieldValue.arrayUnion(*keys.toTypedArray())
             batch.set(collection(userId).document(docId(name)), data, SetOptions.merge())
@@ -187,8 +197,10 @@ class RealtimePlaylistSync(
         if (songs.isEmpty()) return
         detectRenames(songs)
         val byKey = HashMap<String, MutableList<AudioFile>>()
-        songs.forEach { byKey.getOrPut(songKey(it)) { ArrayList(1) } += it }
-        temporaries().forEach { byKey.getOrPut(songKey(it)) { ArrayList(1) } += it }
+        (songs + temporaries()).forEach {
+            byKey.getOrPut(songKey(it)) { ArrayList(1) } += it
+            byKey.getOrPut(albumKeyed(it)) { ArrayList(1) } += it
+        }
         val aliases = keyAliases(context)
         // Solo para el respaldo de artista desconocido: canciones por título
         val byTitle by lazy { songs.groupBy { songKey(it).substringAfter('|') } }
@@ -216,11 +228,7 @@ class RealtimePlaylistSync(
             val previous = storedIds(name).toHashSet()
             @Suppress("UNCHECKED_CAST")
             val keys = (doc.get("songs") as? List<String>).orEmpty()
-            val ids = keys.mapNotNull { key ->
-                val matches = resolve(key) ?: return@mapNotNull null
-                // Con canciones repetidas se mantiene la que ya estaba en la lista
-                (matches.firstOrNull { it.id in previous } ?: matches.first()).id
-            }.distinct()
+            val ids = resolveList(keys, previous, ::resolve)
             editor.putString("playlist_$name", ids.joinToString(","))
         }
         val oldNames = prefs.getStringSet("playlist_names", emptySet()) ?: emptySet()
@@ -299,6 +307,47 @@ class RealtimePlaylistSync(
             context.getSharedPreferences(ALIAS_PREFS, Context.MODE_PRIVATE).all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
 
         fun songKey(song: AudioFile): String = songKey(song.artist, song.title)
+
+        private fun albumKeyed(song: AudioFile) = songKey(song) + "|" + LibraryMatcher.normalizeTitle(song.album)
+
+        /** Mismo título y artista, pero otro álbum y otra duración: un dúo, un directo... */
+        private fun isOtherRecording(a: AudioFile, b: AudioFile) =
+            LibraryMatcher.normalizeTitle(a.album) != LibraryMatcher.normalizeTitle(b.album) &&
+                a.duration > 0 && b.duration > 0 && abs(a.duration - b.duration) > 5000
+
+        /**
+         * Clave con la que [song] entra en una lista. Si aquí hay otra grabación con el mismo artista y título,
+         * lleva también el álbum: con la clave corta el «me gusta» saltaba a la otra versión.
+         */
+        fun listKey(song: AudioFile, all: List<AudioFile>): String {
+            val key = songKey(song)
+            if (key.isBlank() || LibraryMatcher.normalizeTitle(song.album).isBlank()) return key
+            return if (all.any { it.id != song.id && songKey(it) == key && isOtherRecording(it, song) }) albumKeyed(song) else key
+        }
+
+        /** Claves que se quitan de la nube. La corta se queda si otra versión de la lista solo está guardada con ella. */
+        fun keysToRemove(song: AudioFile, remaining: List<AudioFile>, remote: List<String>): List<String> {
+            val key = songKey(song)
+            val stillNeeded = remaining.any { it.id != song.id && songKey(it) == key && albumKeyed(it) !in remote }
+            return listOfNotNull(albumKeyed(song), key.takeUnless { stillNeeded })
+        }
+
+        /**
+         * Ids de una lista a partir de sus claves. Las que llevan álbum eligen primero; la clave corta se queda con
+         * otra versión y, entre repetidas, con la que ya estaba en la lista.
+         */
+        fun resolveList(keys: List<String>, previous: Set<Long>, resolve: (String) -> List<AudioFile>?): List<Long> {
+            val claimed = keys.filter { it.count { c -> c == '|' } > 1 }.mapNotNull { key ->
+                resolve(key)?.let { m -> key to (m.firstOrNull { it.id in previous } ?: m.first()).id }
+            }.toMap()
+            val taken = claimed.values.toSet()
+            return keys.mapNotNull { key ->
+                claimed[key] ?: resolve(key)?.let { matches ->
+                    val free = matches.filterNot { it.id in taken }.ifEmpty { matches }
+                    (free.firstOrNull { it.id in previous } ?: free.first()).id
+                }
+            }.distinct()
+        }
 
         fun songKey(artist: String, title: String): String {
             val normalized = LibraryMatcher.normalizeTitle(title)

@@ -39,4 +39,19 @@ class LibraryMatcherTest {
         assertFalse(trench.hasTrack(track("Jumpsuit", "Twenty One Pilots", "Trench", 238)))
     }
     @Test fun albumDeOtroArtista() = assertEquals(0, matcher.albumSongCount(DeezerAlbum(2, "Wings", "Little Mix", "", 10, "album")))
+
+    // Dos grabaciones con el mismo título y artista principal: la de Pánico (228 s) y el dúo con Mon Laferte (220 s)
+    private val panico = song("La Danza de las Libelulas", "Manuel García", "Pánico", 228_049)
+    private val duo = track("La Danza de las Libélulas", "Manuel García", "La Danza de las Libélulas", 220)
+
+    @Test fun otraVersionEnOtroAlbum() = assertFalse(LibraryMatcher(listOf(panico)).hasTrack(duo))
+    @Test fun mismaGrabacionEnUnRecopilatorio() =
+        assertTrue(LibraryMatcher(listOf(panico)).hasTrack(track("La Danza de las Libélulas", "Manuel García", "Grandes éxitos", 229)))
+    @Test fun conLasDosVersionesEligeLaDelAlbum() {
+        val single = song("La Danza de las Libélulas", "Manuel García", "La Danza de las Libélulas", 220_000)
+        val both = LibraryMatcher(listOf(panico, single))
+        assertEquals(single, both.findTrack(duo))
+        assertEquals(panico, both.findTrack(track("La Danza de las Libelulas", "Manuel García", "Pánico", 228)))
+        assertEquals(single, both.findTrack(track("La Danza de las Libélulas", "Manuel García", "Lo más escuchado", 220)))
+    }
 }

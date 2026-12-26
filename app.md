@@ -24,6 +24,7 @@ Mapa revisado el 02/11/2026 (v1.16.0) y retocado hasta la v1.24.1. El porqué de
 | Reproducción, notificación, errores, contar reproducciones | `PlaybackService` |
 | Crossfade, salto manual, vigilante de atasco | `VolumeFadeHelper` (no hay `CrossfadeManager`) |
 | Foco de audio y ecualizador | `AudioFocusHelper`, `AudioEffectsManager` |
+| Controlar el PC (todo control nuevo pasa por aquí) | `data/remote/PcRemote.kt`, `data/cloud/CloudDevices.kt` (`docs/nube.md`, `docs/dispositivos.md`) |
 | Cola y aleatorio | `QueueManager`, `ViewModel.playFile/shuffleAll/toggleShuffle` |
 | Listas e inteligentes | `PlaylistManager`, `SmartRules`, `RealtimePlaylistSync` |
 | Carátulas | `AlbumArtLoader.kt` (`rememberAlbumArt`, `decodeAlbumArtFromSources`), `AudioIOHelpers` (`findSavedCoverFile`) |

@@ -20,8 +20,8 @@ android {
         applicationId = "com.kevshupp.kevmusicplayer"
         minSdk = 33
         targetSdk = 37
-        versionCode = 112
-        versionName = "1.27.1"
+        versionCode = 113
+        versionName = "1.27.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

@@ -963,6 +963,7 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
                         com.kevshupp.kevmusicplayer.ui.screens.clearNoArtCache()
                         // Songs added or re-indexed can now match keys of the cloud playlists
                         realtimePlaylists.reapply()
+                        startRealtimeSongs()
                         loadPlaylists() // also refreshes the smart playlists
                     }
                 }
@@ -1610,6 +1611,41 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    /**
+     * Onboarding con sesión: restaura la copia de la nube sin preguntar, conservando la carpeta de música recién
+     * elegida. Un fallo de la consulta no es «no hay copia»: se reintenta y, si sigue, se avisa.
+     */
+    fun restoreBackupOnFirstRun(context: Context, onDone: () -> Unit, onError: (String) -> Unit) {
+        val app = context.applicationContext
+        val user = cloudUser.value ?: run {
+            onError("Sin sesión de Google")
+            return
+        }
+        viewModelScope.launch {
+            val manager = com.kevshupp.kevmusicplayer.data.cloud.CloudBackupManager(app)
+            var result = manager.getLatestCloudBackupInfo(user)
+            var tries = 1
+            while (result.isFailure && tries++ < 3) {
+                kotlinx.coroutines.delay(2000)
+                result = manager.getLatestCloudBackupInfo(user)
+            }
+            when {
+                result.isFailure -> onError(result.exceptionOrNull()?.localizedMessage.orEmpty())
+                result.getOrNull() == null -> {
+                    markCloudBaseline(user.uid)
+                    onDone()
+                }
+                else -> {
+                    val prefs = app.getSharedPreferences("settings_prefs", Context.MODE_PRIVATE)
+                    // La carpeta es de este teléfono: la copia trae las del anterior
+                    val folders = listOf("music_folder_path", "extra_music_folders").associateWith { prefs.getString(it, null) }
+                    fun keepFolders() = prefs.edit().apply { folders.forEach { (k, v) -> if (v != null) putString(k, v) else remove(k) } }.apply()
+                    restoreCloudBackup(app, onSuccess = { keepFolders(); onDone() }, onError = { keepFolders(); onError(it) })
+                }
+            }
+        }
+    }
+
     fun getLatestCloudBackupInfo(
         context: Context,
         onResult: (com.kevshupp.kevmusicplayer.data.cloud.CloudBackupMetadata?) -> Unit
@@ -1913,7 +1949,7 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
                 if (user != null && user.isAuthenticated && user.isAutoSyncEnabled && user.includePlaylists) realtimePlaylists.start(user.uid)
                 else realtimePlaylists.stop()
                 if (user != null && user.isAuthenticated && user.isAutoSyncEnabled) {
-                    com.kevshupp.kevmusicplayer.data.cloud.RealtimeSongSync.start(application, user.uid, user.includeStats, user.includeLyrics)
+                    startRealtimeSongs()
                 } else {
                     com.kevshupp.kevmusicplayer.data.cloud.RealtimeSongSync.stop()
                 }
@@ -1940,6 +1976,13 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
                 refreshStatsFromDb()
             }
         }
+    }
+
+    /** No hace nada si ya está en marcha; tras un escaneo completa la unión que esperaba a tener canciones. */
+    private fun startRealtimeSongs() {
+        val user = cloudUser.value ?: return
+        if (!user.isAuthenticated || !user.isAutoSyncEnabled) return
+        com.kevshupp.kevmusicplayer.data.cloud.RealtimeSongSync.start(getApplication(), user.uid, user.includeStats, user.includeLyrics)
     }
 
     private fun syncLyricsToCloud(id: Long) {

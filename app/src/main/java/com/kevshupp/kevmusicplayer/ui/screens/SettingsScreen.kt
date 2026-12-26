@@ -70,6 +70,7 @@ fun SettingsScreen(
     onSortByChanged: (String) -> Unit,
     onRescan: () -> Unit,
     onBack: () -> Unit,
+    onPreviewHome: () -> Unit,
     viewModel: com.kevshupp.kevmusicplayer.playback.MediaBrowserViewModel,
     modifier: Modifier = Modifier
 ) {
@@ -157,7 +158,8 @@ fun SettingsScreen(
     var excludedFolders by remember { mutableStateOf(viewModel.getExcludedFolders()) }
 
     // Navigation state: null = Hub view, "general" / "audio" / "performance" / "system" / "library" / "about" = Focused subpage
-    var activeCategory by remember { mutableStateOf<String?>(null) }
+    // Guardada: cambiar el tamaño recrea la actividad y sin esto se volvía al menú de Ajustes
+    var activeCategory by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var isSearchActive by remember { mutableStateOf(false) }
 
@@ -179,8 +181,11 @@ fun SettingsScreen(
     }
 
     // Each subpage opens at its top instead of at the offset the previous one was left at
+    // Solo al cambiar de sección: al volver a la misma (vista previa, cambio de tamaño) se queda donde estaba
+    var scrolledCategory by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(activeCategory) {
-        if (activeCategory != null) scrollState.scrollTo(0)
+        if (activeCategory != null && activeCategory != scrolledCategory) scrollState.scrollTo(0)
+        scrolledCategory = activeCategory
     }
 
     val categories = remember(selectedLanguage) {
@@ -418,6 +423,12 @@ fun SettingsScreen(
                 description = getLocalized("Fondo dinámico, intensidad del glow, bordes y visualizador", "Dynamic background, glow intensity, borders, and visualizer"),
                 categoryKey = "general",
                 icon = Icons.Rounded.Tune
+            ),
+            SettingSearchItem(
+                title = getLocalized("Tamaño de letra e interfaz", "Text and interface size"),
+                description = getLocalized("Agrandar o achicar la app según la pantalla", "Make the app larger or smaller to fit the screen"),
+                categoryKey = "general",
+                icon = Icons.Rounded.FormatSize
             ),
             SettingSearchItem(
                 title = getLocalized("Idioma de la Aplicación", "App Language"),
@@ -961,7 +972,8 @@ fun SettingsScreen(
                                     onSortByChanged = onSortByChanged,
                                     getLocalized = getLocalized,
                                     settingsPrefs = settingsPrefs,
-                                    viewModel = viewModel
+                                    viewModel = viewModel,
+                                    onPreviewHome = onPreviewHome
                                 )
                             }
                             "audio" -> {

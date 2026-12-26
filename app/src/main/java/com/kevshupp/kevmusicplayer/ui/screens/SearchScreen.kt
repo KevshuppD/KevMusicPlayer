@@ -54,7 +54,9 @@ private sealed class Hit(val filter: SearchFilter, val key: String, val score: I
     class Artist(val name: String, val songs: Int, score: Int, plays: Int) : Hit(SearchFilter.ARTISTS, "ar$name", score, plays, false)
     class Album(val name: String, val artist: String, val cover: String, score: Int, plays: Int) : Hit(SearchFilter.ALBUMS, "al$name", score, plays, false)
     class Playlist(val name: String, val songs: Int, score: Int) : Hit(SearchFilter.PLAYLISTS, "p$name", score, 0, false)
-    class OnlineSong(val track: com.kevshupp.kevmusicplayer.data.telegram.DeezerTrack, score: Int) : Hit(SearchFilter.SONGS, "os${track.id}", score, 0, true)
+    /** [cached]: ya está en la caché temporal, cuenta como tuya. */
+    class OnlineSong(val track: com.kevshupp.kevmusicplayer.data.telegram.DeezerTrack, score: Int, cached: Boolean = false) :
+        Hit(SearchFilter.SONGS, "os${track.id}", score, 0, !cached)
     class OnlineArtist(val artist: com.kevshupp.kevmusicplayer.data.telegram.DeezerArtist, score: Int) : Hit(SearchFilter.ARTISTS, "oar${artist.id}", score, 0, true)
     class OnlineAlbum(val album: DeezerAlbum, score: Int) : Hit(SearchFilter.ALBUMS, "oal${album.id}", score, 0, true)
     class OnlinePlaylist(val list: DeezerAlbum) : Hit(SearchFilter.PLAYLISTS, "opl${list.id}", 1, list.fans, true)
@@ -154,8 +156,8 @@ private object RecentSearches {
 
 /**
  * Buscador en una sola lista (botón «Buscar» de la barra inferior): canciones, artistas, álbumes y listas mezclados, y con
- * el modo bajo demanda también lo que no tienes. Primero lo tuyo que empieza como lo escrito, después lo que mejor
- * coincide; a igualdad, lo tuyo y lo que más escuchas. [onOpenLibrary] recibe el tipo de vista de la Biblioteca ("Artist", "Album", "Playlist") y su nombre.
+ * el modo bajo demanda también lo que no tienes. Primero todo lo tuyo (biblioteca y temporales en caché), después lo
+ * en línea; dentro de cada grupo, lo que mejor coincide y lo que más escuchas. [onOpenLibrary] recibe el tipo de vista de la Biblioteca ("Artist", "Album", "Playlist") y su nombre.
  */
 @Composable
 fun SearchScreen(
@@ -212,23 +214,34 @@ fun SearchScreen(
 
     val onlinePlaylists = rememberOnDemandPlaylistSearch(query, enabled = filter == SearchFilter.PLAYLISTS)
 
-    val results = remember(local, onlineSongs.tracks, onlineArtists.artists, onlineAlbums.albums, onlinePlaylists.playlists, filter, query) {
+    // Las temporales que siguen en caché: se buscan aquí porque Deezer no siempre las devuelve
+    val cached by produceState(emptyList<com.kevshupp.kevmusicplayer.data.telegram.DeezerTrack>(), query) {
+        value = withContext(Dispatchers.IO) {
+            val words = plain(query).split(spaces).filter { it.isNotEmpty() }
+            val od = com.kevshupp.kevmusicplayer.data.telegram.OnDemandTracks
+            if (words.isEmpty()) emptyList() else od.temporarySongs(context)
+                .filter { song -> val text = plain("${song.title} ${song.artist} ${song.album}"); words.all { it in text } }
+                .filter { od.isCached(context, -it.id) }
+                .mapNotNull { od.track(context, -it.id) }
+        }
+    }
+
+    val results = remember(local, cached, onlineSongs.tracks, onlineArtists.artists, onlineAlbums.albums, onlinePlaylists.playlists, filter, query) {
         val q = plain(query)
         if (q.isEmpty()) return@remember emptyList<Hit>()
         val words = q.split(spaces)
         // Lo que Deezer devuelve responde a la búsqueda aunque el texto no coincida (título en otro idioma)
         fun score(name: String, by: String = "") = matchScore(q, words, plain(name), plain(by)).coerceAtLeast(1)
-        val online: List<Hit> = onlineSongs.tracks.map { Hit.OnlineSong(it, score(it.title, it.artist)) } +
+        val cachedIds = cached.mapTo(HashSet()) { it.id }
+        val online: List<Hit> = cached.map { Hit.OnlineSong(it, score(it.title, it.artist), cached = true) } +
+            onlineSongs.tracks.filterNot { it.id in cachedIds }.map { Hit.OnlineSong(it, score(it.title, it.artist)) } +
             onlineArtists.artists.distinctBy { plain(it.name) }.map { Hit.OnlineArtist(it, score(it.name)) } +
             onlineAlbums.albums.filter { onlineAlbums.dialogState.matcher.albumSongCount(it) == 0 }
                 .map { Hit.OnlineAlbum(it, score(it.title, it.artist)) } +
             onlinePlaylists.playlists.map { Hit.OnlinePlaylist(it) }
         // Orden estable: en línea conserva el orden de relevancia de Deezer
         val ranked = (local + online).sortedWith(
-            // Lo tuyo que empieza como lo escrito gana a un exacto en línea ("kidd": antes Kidd Voodoo que un "Kidd"
-            // desconocido); una coincidencia suelta por palabras, no
-            compareByDescending<Hit> { if (!it.online && it.score >= 2) it.score + 2 else it.score }
-                .thenBy { it.online }.thenByDescending { it.plays }
+            compareBy<Hit> { it.online }.thenByDescending { it.score }.thenByDescending { it.plays }
         )
         if (filter != SearchFilter.ALL) ranked.filter { it.filter == filter }
         else ranked.filterNot { it is Hit.OnlinePlaylist }.let { ranked ->

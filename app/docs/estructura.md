@@ -35,11 +35,13 @@ com/kevshupp/kevmusicplayer/
 │   ├── MetadataProviders.kt             # Deezer, MusicBrainz o LRCLIB para el editor de etiquetas
 │   ├── ArtistSplitter.kt                # Separa colaboraciones en artistas reales
 │   ├── LauncherIcon.kt                  # Icono de la app según el tema
+│   ├── TagText.kt                       # Repara textos de etiquetas dañados
 │   ├── ShizukuHelper.kt                 # Quita la restricción de batería con Shizuku
 │   ├── cast/                            # CastController, CastMediaServer, CastOptionsProvider
 │   ├── together/TogetherController.kt   # Escuchar juntos (Nearby + Firestore)
 │   ├── soulseek/SoulseekManager.kt      # Módulo opcional de Soulseek sobre soulseek-core
 │   ├── remote/
+│   │   ├── PcRemote.kt                  # El teléfono como mando mientras suena el PC
 │   │   ├── RemoteControlServer.kt       # Servidor HTTP + WebSocket (NanoHTTPD) para KevMusic Desktop
 │   │   ├── RemoteTelegramBridge.kt      # Búsquedas y descargas de Telegram pedidas desde el PC
 │   │   └── SoulseekAccount.kt           # Cuenta de Soulseek compartida con el PC
@@ -54,6 +56,8 @@ com/kevshupp/kevmusicplayer/
 │   └── cloud/                           # Módulo de Autenticación y Nube
 │       ├── CloudUser.kt                 # Modelo de usuario de Google/Firebase
 │       ├── CloudAuthManager.kt          # Gestión de autenticación con Google Play Services
+│       ├── CloudDevices.kt              # Control entre dispositivos por Realtime Database
+│       ├── SongRecovery.kt              # Recuperar canciones que faltan
 │       ├── CloudBackupManager.kt        # Compresión GZIP y subida/restauración en Firestore
 │       ├── RealtimePlaylistSync.kt      # Listas en tiempo real
 │       └── RealtimeSongSync.kt          # Reproducciones y letras en tiempo real

@@ -44,6 +44,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.navigation3.ui.NavDisplay
 import com.kevshupp.kevmusicplayer.playback.MediaBrowserViewModel
 import com.kevshupp.kevmusicplayer.ui.screens.LibraryScreen
@@ -108,6 +109,10 @@ import android.app.Activity
 import com.kevshupp.kevmusicplayer.ui.screens.settings.getPhysicalPathFromTreeUri
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(com.kevshupp.kevmusicplayer.ui.theme.UiScale.wrap(newBase))
+    }
+
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         val up = event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP
         val down = event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN
@@ -234,6 +239,9 @@ sealed interface Screen : NavKey {
     data class Player(val fileId: Long) : Screen
     @Serializable
     data object Settings : Screen
+    /** Vistazo a Inicio desde Ajustes (para probar temas y tamaños); «Volver» regresa a la misma sección. */
+    @Serializable
+    data object HomePreview : Screen
 }
 
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
@@ -511,8 +519,38 @@ fun AppNavigation() {
                                 backStack.removeAt(backStack.size - 1)
                             }
                         },
+                        onPreviewHome = { backStack.add(Screen.HomePreview) },
                         viewModel = viewModel
                     )
+                }
+                entry<Screen.HomePreview> {
+                    val back: () -> Unit = { if (backStack.lastOrNull() == Screen.HomePreview) backStack.removeAt(backStack.size - 1) }
+                    Box(Modifier.fillMaxSize()) {
+                        // Solo para mirar: tocar canciones o pestañas no hace nada
+                        HomeScreen(
+                            audioFiles = viewModel.localAudioFiles,
+                            player = viewModel.browser.value,
+                            onFileClick = { _, _ -> },
+                            onShuffleClick = { _, _ -> },
+                            onMiniPlayerClick = {},
+                            onSettingsClick = back,
+                            onNavigateToLibrary = {},
+                            onNavigateToSearch = {},
+                            viewModel = viewModel,
+                            isActive = false
+                        )
+                        val es = context.resources.configuration.locales[0].language == "es"
+                        androidx.compose.material3.Card(
+                            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(8.dp).fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(12.dp)) {
+                                com.kevshupp.kevmusicplayer.ui.screens.settings.SizeOptions(settingsPrefs) { spanish, english -> if (es) spanish else english }
+                                androidx.compose.material3.Button(onClick = back, modifier = Modifier.fillMaxWidth()) {
+                                    Text(if (es) "Listo, volver a Ajustes" else "Done, back to Settings")
+                                }
+                            }
+                        }
+                    }
                 }
                 entry<Screen.Player>(
                     metadata = ListDetailSceneStrategy.detailPane()
@@ -908,12 +946,39 @@ fun OnboardingFlow(
     val context = LocalContext.current
     var step by remember { mutableStateOf(1) } // 1: Backup check, 2: Music library source, 3: Theme selection
     var signedInInOnboarding by remember { mutableStateOf(false) }
-    // Signed in: after choosing the music folder the app starts (no theme step; that and the rest live in Settings)
+    var restoring by remember { mutableStateOf(false) }
+    var restoreError by remember { mutableStateOf<String?>(null) }
+    fun finish() {
+        restoring = false
+        settingsPrefs.edit().putBoolean("is_first_run", false).apply()
+        onDismiss()
+    }
+    fun restoreThenFinish() {
+        restoring = true
+        restoreError = null
+        viewModel.restoreBackupOnFirstRun(context, onDone = { finish() }, onError = { restoreError = it })
+    }
+    // Signed in: after choosing the music folder the cloud copy is restored and the app starts (no theme step)
     val finishOrTheme = {
-        if (signedInInOnboarding) {
-            settingsPrefs.edit().putBoolean("is_first_run", false).apply()
-            onDismiss()
-        } else step = 3
+        if (signedInInOnboarding) restoreThenFinish() else step = 3
+    }
+    if (restoring) {
+        val es = context.resources.configuration.locales[0].language == "es"
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {},
+            title = { Text(if (es) "Restaurando tu copia de la nube" else "Restoring your cloud backup") },
+            text = {
+                val error = restoreError
+                if (error == null) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                else Text((if (es) "No se pudo restaurar: " else "Couldn't restore: ") + error)
+            },
+            confirmButton = {
+                if (restoreError != null) androidx.compose.material3.TextButton(onClick = { restoreThenFinish() }) { Text(if (es) "Reintentar" else "Retry") }
+            },
+            dismissButton = {
+                if (restoreError != null) androidx.compose.material3.TextButton(onClick = { finish() }) { Text(if (es) "Seguir sin copia" else "Continue without it") }
+            }
+        )
     }
     var selectedTheme by remember {
         mutableStateOf(settingsPrefs.getString("app_theme", "cyberpunk") ?: "cyberpunk")

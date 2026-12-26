@@ -113,7 +113,15 @@ object CloudLibrary {
                     if (name.isEmpty()) continue
                     val keys = f.optJSONObject("songs")?.optJSONObject("arrayValue")?.optJSONArray("values")
                     val all = (0 until (keys?.length() ?: 0)).map { keys!!.getJSONObject(it).optString("stringValue") }
-                    out += Playlist(name, all.mapNotNull { byKey[it]?.firstOrNull()?.id }.distinct(), keys = all)
+                    // «artista|título|álbum»: el teléfono distingue así dos versiones con el mismo título
+                    val ids = all.mapNotNull { key ->
+                        val parts = key.split('|')
+                        val matches = byKey[parts.take(2).joinToString("|")] ?: return@mapNotNull null
+                        val album = parts.getOrNull(2)
+                        (matches.firstOrNull { album != null && CloudSession.songKey(it.artist, it.album).substringAfter('|') == album }
+                            ?: matches.first()).id
+                    }.distinct()
+                    out += Playlist(name, ids, keys = all)
                 }
             }
             pageToken = page.optString("nextPageToken").ifEmpty { null }

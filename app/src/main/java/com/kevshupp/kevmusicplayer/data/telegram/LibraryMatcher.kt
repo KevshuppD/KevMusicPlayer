@@ -7,11 +7,13 @@ import kotlin.math.abs
 /**
  * Detecta qué resultados de Deezer ya están en la biblioteca aunque los nombres no coincidan letra por letra:
  * mayúsculas, tildes, puntuación ("Intro : X" / "Intro: X"), sufijos "(feat. …)" o "- Remastered".
+ * Con el mismo título y artista pero en otro álbum, la duración tiene que parecerse (±5 s): si no, es otra
+ * versión (un dúo, un directo) y no se da por descargada.
  * Si el título no coincide (p. ej. el archivo tiene el título en coreano y Deezer en inglés) se acepta
  * una canción del mismo álbum con la misma duración (±4 s).
  */
 class LibraryMatcher(songs: List<AudioFile>) {
-    private val titleArtist = HashMap<String, AudioFile>()
+    private val titleArtist = HashMap<String, MutableList<AudioFile>>()
     private val titlesByAlbum = HashMap<String, MutableMap<String, AudioFile>>()
     private val durationsByAlbum = HashMap<String, MutableList<Pair<Int, AudioFile>>>()
     private val artistsByAlbum = HashMap<String, MutableSet<String>>()
@@ -22,7 +24,7 @@ class LibraryMatcher(songs: List<AudioFile>) {
             val title = normalizeTitle(song.title)
             val artist = normalize(song.artist)
             val album = normalizeTitle(song.album)
-            titleArtist.putIfAbsent("$title|$artist", song)
+            titleArtist.getOrPut("$title|$artist") { ArrayList(1) } += song
             if (album.isNotEmpty()) {
                 titlesByAlbum.getOrPut(album) { HashMap() }.putIfAbsent(title, song)
                 durationsByAlbum.getOrPut(album) { ArrayList() } += (song.duration / 1000).toInt() to song
@@ -37,14 +39,22 @@ class LibraryMatcher(songs: List<AudioFile>) {
     /** La canción de la biblioteca que corresponde a ese resultado de Deezer, o null si no la tienes. */
     fun findTrack(track: DeezerTrack): AudioFile? {
         val title = normalizeTitle(track.title)
-        titleArtist["$title|${normalize(track.artist)}"]?.let { return it }
         val album = normalizeTitle(track.album)
+        titleArtist["$title|${normalize(track.artist)}"]?.let { songs -> sameRecording(songs, track, album)?.let { return it } }
         if (album.isEmpty() || !albumBelongsTo(album, track.artist)) return null
         titlesByAlbum[album]?.get(title)?.let { return it }
         if (track.durationSec <= 0) return null
         // Solo si el título local está en otro alfabeto y no se puede comparar: con dos títulos latinos distintos son
         // canciones distintas, y en un álbum es fácil que dos duren lo mismo (Jumpsuit y Neon Gravestones de Trench)
         return durationsByAlbum[album]?.firstOrNull { abs(it.first - track.durationSec) <= 4 && !isLatin(normalizeTitle(it.second.title)) }?.second
+    }
+
+    /** De las que comparten título y artista: la del mismo álbum o, si no, la de duración más parecida. */
+    private fun sameRecording(songs: List<AudioFile>, track: DeezerTrack, album: String): AudioFile? {
+        songs.firstOrNull { album.isNotEmpty() && normalizeTitle(it.album) == album }?.let { return it }
+        if (track.durationSec <= 0) return songs.first()
+        fun diff(song: AudioFile) = if (song.duration <= 0) 0 else abs((song.duration / 1000).toInt() - track.durationSec)
+        return songs.minByOrNull(::diff)?.takeIf { diff(it) <= 5 }
     }
 
     private fun isLatin(normalized: String): Boolean =

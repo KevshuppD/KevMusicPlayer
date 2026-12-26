@@ -61,7 +61,8 @@ fun GeneralSettingsSection(
     onSortByChanged: (String) -> Unit,
     getLocalized: (String, String) -> String,
     settingsPrefs: android.content.SharedPreferences,
-    viewModel: com.kevshupp.kevmusicplayer.playback.MediaBrowserViewModel
+    viewModel: com.kevshupp.kevmusicplayer.playback.MediaBrowserViewModel,
+    onPreviewHome: () -> Unit
 ) {
     var showPlayerCustomizer by remember { mutableStateOf(false) }
     var themesExpanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -861,6 +862,28 @@ fun GeneralSettingsSection(
 
     Spacer(modifier = Modifier.height(8.dp))
 
+    // Tamaño de la interfaz y de la letra
+    Column {
+        Text(
+            text = getLocalized("TAMAÑO", "SIZE"),
+            fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+            letterSpacing = 1.sp, modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)
+        )
+        Card(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = settingsCardContainerColor()),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                SizeOptions(settingsPrefs, getLocalized)
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = onPreviewHome, modifier = Modifier.fillMaxWidth()) {
+                    Text(getLocalized("Ver cómo queda en Inicio", "Preview on Home"))
+                }
+            }
+        }
+    }
+
     // 2. Language Settings Section
     Column {
         Text(
@@ -1073,5 +1096,49 @@ private fun CompactSwitchRow(
             Text(description, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
         }
         Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+/** Tamaño de la interfaz y de la letra; lo usan Ajustes y la vista previa de Inicio. Elegir recrea la actividad. */
+@Composable
+fun SizeOptions(settingsPrefs: android.content.SharedPreferences, getLocalized: (String, String) -> String) {
+    val activity = LocalContext.current as? Activity
+
+    @Composable
+    fun Options(title: String, key: String, default: Float, options: List<Pair<Float, String>>) {
+        val selected = settingsPrefs.getFloat(key, default)
+        Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            options.forEach { (value, label) ->
+                FilterChip(
+                    selected = selected == value,
+                    onClick = {
+                        if (selected != value) {
+                            settingsPrefs.edit().putFloat(key, value).apply()
+                            activity?.recreate()
+                        }
+                    },
+                    label = { Text(label, fontSize = 12.sp) }
+                )
+            }
+        }
+    }
+
+    Column {
+        Options(
+            getLocalized("Interfaz", "Interface"), com.kevshupp.kevmusicplayer.ui.theme.UiScale.KEY_INTERFACE, 0f,
+            listOf(
+                0f to getLocalized("Automático", "Automatic"), 0.85f to getLocalized("Pequeña", "Small"),
+                0.93f to getLocalized("Mediana", "Medium"), 1f to "Normal", 1.1f to getLocalized("Grande", "Large")
+            )
+        )
+        Spacer(Modifier.height(8.dp))
+        Options(
+            getLocalized("Letra", "Text"), com.kevshupp.kevmusicplayer.ui.theme.UiScale.KEY_TEXT, 1f,
+            listOf(
+                0.85f to getLocalized("Pequeña", "Small"), 1f to "Normal",
+                1.15f to getLocalized("Grande", "Large"), 1.3f to getLocalized("Muy grande", "Extra large")
+            )
+        )
     }
 }
