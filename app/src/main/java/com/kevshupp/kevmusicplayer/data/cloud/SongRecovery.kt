@@ -94,6 +94,24 @@ object SongRecovery {
             ?: results.firstOrNull { LibraryMatcher.normalizeTitle(it.title) == title && artist.isNotBlank() && LibraryMatcher.normalize(it.artist).contains(artist) }
     }
 
+    /**
+     * Como [resolve] pero admite colaboraciones escritas de otra forma («A, B» frente a «A») y «(feat. …)» en el
+     * título. Para la fusión con amigos, donde una versión parecida vale y no se descarga nada a la biblioteca.
+     */
+    suspend fun resolveLoose(artist: String, title: String): DeezerTrack? {
+        val mine = artistParts(artist)
+        val wanted = looseTitle(title)
+        if (mine.isEmpty() || wanted.isBlank()) return null
+        val cleanTitle = title.substringBefore('(').substringBefore('[').trim().ifBlank { title }
+        val firstArtist = artist.split(',', ';', '&').first().trim()
+        val results = runCatching { DeezerTrackSearch.search("$firstArtist $cleanTitle", limit = 10) }.getOrNull() ?: return null
+        return results.firstOrNull { track ->
+            looseTitle(track.title) == wanted && artistParts(track.artist).any { a ->
+                mine.any { b -> a == b || (a.length >= 4 && b.length >= 4 && (a.contains(b) || b.contains(a))) }
+            }
+        }
+    }
+
     /** Estado de la recuperación en curso; lo ve el diálogo y lo muestra [BackgroundTasks] en su notificación. */
     sealed interface Run {
         data object Idle : Run

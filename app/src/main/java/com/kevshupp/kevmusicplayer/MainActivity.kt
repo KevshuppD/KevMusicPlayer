@@ -421,9 +421,16 @@ fun AppNavigation() {
                             player = viewModel.browser.value,
                             onFileClick = playFromHome,
                             onShuffleClick = shuffleFromHome,
-                            onMiniPlayerClick = {},
+                            onMiniPlayerClick = {
+                                val currentId = viewModel.browser.value?.currentMediaItem?.mediaId?.toLongOrNull() ?: 0L
+                                if (backStack.none { it is Screen.Player && it.fileId == currentId }) {
+                                    backStack.add(Screen.Player(currentId))
+                                }
+                            },
                             onSettingsClick = {},
                             onNavigateToHome = {},
+                            onNavigateToSearch = { switchToTab(Screen.Search) },
+                            onNavigateToLibrary = { switchToTab(Screen.Library) },
                             enabledTabs = viewModel.enabledTabs.value,
                             sortBy = viewModel.sortBy.value,
                             viewModel = viewModel,

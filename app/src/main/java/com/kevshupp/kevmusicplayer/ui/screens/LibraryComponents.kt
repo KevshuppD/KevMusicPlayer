@@ -1133,6 +1133,8 @@ fun PlaylistGridView(
     var newPlaylistName by remember { mutableStateOf("") }
     var isSmartDialog by remember { mutableStateOf(false) }
     var isBlendDialog by remember { mutableStateOf(false) }
+    var blendStyle by remember { mutableStateOf(com.kevshupp.kevmusicplayer.data.social.BlendStyle.BALANCED) }
+    var blendSize by remember { mutableStateOf(com.kevshupp.kevmusicplayer.data.social.Blend.DEFAULT_SIZE) }
     var blendFriend by remember { mutableStateOf<com.kevshupp.kevmusicplayer.data.social.FriendProfile?>(null) }
     var selectedRule by remember { mutableStateOf(com.kevshupp.kevmusicplayer.playback.SmartPlaylistRule.MOST_PLAYED) }
     var limitInput by remember { mutableStateOf("50") }
@@ -1276,6 +1278,23 @@ fun PlaylistGridView(
                             ) {
                                 RadioButton(selected = blendFriend == friend, onClick = { blendFriend = friend })
                                 Text(friend.name, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text("Reparto", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                            listOf(
+                                com.kevshupp.kevmusicplayer.data.social.BlendStyle.BALANCED to "Mitad y mitad",
+                                com.kevshupp.kevmusicplayer.data.social.BlendStyle.FRIEND to "Más de mi amigo",
+                                com.kevshupp.kevmusicplayer.data.social.BlendStyle.SHARED to "Lo que compartimos"
+                            ).forEach { (style, label) ->
+                                FilterChip(selected = blendStyle == style, onClick = { blendStyle = style }, label = { Text(label) })
+                            }
+                        }
+                        Text("Canciones", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(30, 50, 80).forEach { n ->
+                                FilterChip(selected = blendSize == n, onClick = { blendSize = n }, label = { Text("$n") })
                             }
                         }
                     } else {
@@ -1651,7 +1670,7 @@ fun PlaylistGridView(
                             enabled = if (isBlendDialog) blendFriend != null else newPlaylistName.isNotBlank(),
                     onClick = {
                         if (isBlendDialog) {
-                            blendFriend?.let { viewModel?.createBlend(it) }
+                            blendFriend?.let { viewModel?.createBlend(it, blendStyle, blendSize) }
                             blendFriend = null
                             isBlendDialog = false
                             showCreateDialog = false

@@ -2062,7 +2062,11 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch { followBlends() }
     }
 
-    fun createBlend(friend: com.kevshupp.kevmusicplayer.data.social.FriendProfile) = setBlendChosen(friend.uid, true)
+    fun createBlend(friend: com.kevshupp.kevmusicplayer.data.social.FriendProfile, style: com.kevshupp.kevmusicplayer.data.social.BlendStyle, size: Int) {
+        val uid = cloudUser.value?.uid ?: return
+        com.kevshupp.kevmusicplayer.data.social.BlendBuilder.setOptions(getApplication(), uid, friend.uid, style, size)
+        setBlendChosen(friend.uid, true)
+    }
 
     private fun setBlendChosen(friendUid: String, chosen: Boolean) {
         val uid = cloudUser.value?.uid ?: return

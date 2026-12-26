@@ -1,5 +1,6 @@
 package com.kevshupp.kevmusicplayer.ui.screens
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import com.kevshupp.kevmusicplayer.ui.screens.dialogs.*
 import androidx.compose.animation.*
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -126,7 +127,8 @@ fun LibraryScreen(
     modifier: Modifier = Modifier,
     /** Solo el panel de esta lista, encima de otra pantalla (Inicio) sin cambiar de pestaña. */
     panelPlaylist: String? = null,
-    onPanelClosed: () -> Unit = {}
+    onPanelClosed: () -> Unit = {},
+    onNavigateToLibrary: () -> Unit = {}
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val songsListState = rememberLazyListState()
@@ -207,7 +209,7 @@ fun LibraryScreen(
 
     // Intercept system back gestures to exit active subview details, clear search queries, exit multi-select, or return to Home
     // Sin nada abierto, atrás vuelve a Inicio: Biblioteca reemplaza a Inicio en la pila y, si no, la app se cerraba
-    BackHandler(enabled = isActive && panelPlaylist == null) {
+    BackHandler(enabled = isActive) {
         if (isMultiSelectMode) {
             isMultiSelectMode = false
             selectedSongs.clear()
@@ -348,7 +350,9 @@ fun LibraryScreen(
     val folders = libraryView.folders
 
     Box(
-        modifier = if (panelPlaylist != null) modifier else modifier
+        modifier = modifier
+            // Abierta sobre Inicio: que los toques no pasen a lo de detrás
+            .then(if (panelPlaylist != null) Modifier.pointerInput(Unit) { detectTapGestures { } } else Modifier)
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
@@ -462,7 +466,7 @@ fun LibraryScreen(
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            if (panelPlaylist == null && (currentSubView == null || currentSubView is SubView.PlaylistDetail)) {
+            if (panelPlaylist == null && currentSubView == null) {
                 // Primary Header
                 if (isCompact) {
                     // Compact Single-Row Header with standard 48.dp buttons
@@ -1132,17 +1136,6 @@ fun LibraryScreen(
                 }
 
                 var showAddSongsDialog by remember(subView) { mutableStateOf(false) }
-                val isPanel = subView is SubView.PlaylistDetail
-                ListPanel(
-                    enabled = isPanel,
-                    onDismiss = {
-                        if (isMultiSelectMode) {
-                            isMultiSelectMode = false
-                            selectedSongs.clear()
-                        } else navigateBack()
-                    },
-                    overlay = { selectionBar(16.dp) }
-                ) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     val isSmart = subView is SubView.PlaylistDetail && (viewModel?.smartPlaylists?.containsKey(subView.playlistName) == true || subView.playlistName == "Más Escuchadas" || subView.playlistName.startsWith("Recomendaciones"))
                     
@@ -1153,7 +1146,7 @@ fun LibraryScreen(
                             .padding(horizontal = 8.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (!isPanel) IconButton(onClick = { navigateBack() }) {
+                        IconButton(onClick = { navigateBack() }) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                 contentDescription = "Back",
@@ -1331,9 +1324,6 @@ fun LibraryScreen(
                                 }
                             }
                         }
-                        if (isPanel) IconButton(onClick = { navigateBack() }) {
-                            Icon(Icons.Rounded.Close, contentDescription = getLocalized("Cerrar", "Close"), tint = MaterialTheme.colorScheme.onBackground)
-                        }
                     }
 
                     // Songs listing under the sub-view
@@ -1355,9 +1345,9 @@ fun LibraryScreen(
                             listState = subViewSongsListState,
                             isCompact = isCompact,
                             songStyle = librarySongStyle,
-                            bottomPadding = if (isPanel) 16.dp else bottomBarPadding,
+                            bottomPadding = bottomBarPadding,
                             // El índice A-Z solo tiene sentido con la lista en orden alfabético
-                            showIndex = !isPanel || playlistSortBy == "Name",
+                            showIndex = subView !is SubView.PlaylistDetail || playlistSortBy == "Name",
                             onSongClick = { song ->
                                 songForOptionsSheet = song
                                 playlistContextForOptionsSheet = if (subView is SubView.PlaylistDetail) {
@@ -1410,7 +1400,8 @@ fun LibraryScreen(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(bottom = 24.dp),
+                                            .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f), Color.Transparent)), RoundedCornerShape(28.dp))
+                                            .padding(top = 16.dp, bottom = 24.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         // Large Header Image
@@ -1418,8 +1409,8 @@ fun LibraryScreen(
                                             val currentCover = viewModel?.playlistCovers?.get(subView.playlistName)
                                             Box(
                                                 modifier = Modifier
-                                                    .size(COLLECTION_COVER)
-                                                    .shadow(8.dp, RoundedCornerShape(24.dp))
+                                                    .size(220.dp)
+                                                    .shadow(16.dp, RoundedCornerShape(24.dp))
                                                     .clip(RoundedCornerShape(24.dp))
                                                     .background(if (currentCover != null) SolidColor(Color.Transparent) else getGradientForString(subView.playlistName))
                                                     .clickable(enabled = !isSmart) {
@@ -1571,7 +1562,7 @@ fun LibraryScreen(
                                         
                                         Spacer(modifier = Modifier.height(16.dp))
                                         
-                                        if (!isPanel) Text(
+                                        Text(
                                             text = typeLabel.uppercase(),
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
@@ -1583,7 +1574,7 @@ fun LibraryScreen(
                                         
                                         Text(
                                             text = title,
-                                            style = if (isPanel) MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, fontSize = 20.sp) else MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
                                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
@@ -1606,12 +1597,36 @@ fun LibraryScreen(
                                         
                                         Text(
                                             text = subtitleText,
-                                            fontSize = if (isPanel) 12.sp else 13.sp,
+                                            fontSize = 13.sp,
                                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
                                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                             modifier = Modifier.padding(horizontal = 32.dp)
                                         )
                                         
+                                        val blend = (subView as? SubView.PlaylistDetail)?.let { viewModel?.blends?.value?.get(it.playlistName) }
+                                        if (blend != null) {
+                                            val counts = blend.from.values.groupingBy { it }.eachCount()
+                                            val friendName = blend.friend.name.substringBefore(' ')
+                                            Spacer(modifier = Modifier.height(10.dp))
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                listOf(
+                                                    "Tuyas" to com.kevshupp.kevmusicplayer.data.social.BlendFrom.MINE,
+                                                    "De $friendName" to com.kevshupp.kevmusicplayer.data.social.BlendFrom.FRIEND,
+                                                    "De ambos" to com.kevshupp.kevmusicplayer.data.social.BlendFrom.BOTH
+                                                ).forEach { (label, from) ->
+                                                    Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)) {
+                                                        Text(
+                                                            "$label ${counts[from] ?: 0}",
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = MaterialTheme.colorScheme.onBackground,
+                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+
                                         Spacer(modifier = Modifier.height(16.dp))
                                         
                                         CollectionActions(
@@ -1624,7 +1639,7 @@ fun LibraryScreen(
                                             },
                                             getLocalized = getLocalized,
                                         ) {
-                                            if (isPanel && !isSmart) FilledTonalIconButton(onClick = { showAddSongsDialog = true }) {
+                                            if (subView is SubView.PlaylistDetail && !isSmart) FilledTonalIconButton(onClick = { showAddSongsDialog = true }) {
                                                 Icon(Icons.Rounded.Add, contentDescription = getLocalized("Agregar canciones", "Add songs"))
                                             }
                                         }
@@ -1756,18 +1771,21 @@ fun LibraryScreen(
                         ArtistOnlineAlbumDialog(artistOnline, viewModel, { onFileClick(it, subSongs) }, getLocalized)
                     }
                 }
-                }
             }
         }
 
         // Glassmorphic Unified Bottom Navigation & Player Bar
-        if (panelPlaylist == null) BottomNavBar(
+        BottomNavBar(
             // Un artista, álbum o lista abierto desde el buscador sigue siendo "Buscar" para quien lo usa
-            currentScreen = if (currentSubView != null && viewModel?.returnToSearchOnDetailBack?.value == true) "search" else "library",
+            currentScreen = if (panelPlaylist != null) "home"
+                else if (currentSubView != null && viewModel?.returnToSearchOnDetailBack?.value == true) "search" else "library",
             player = player,
             onMiniPlayerClick = onMiniPlayerClick,
             onTabSelected = { tab ->
-                if (tab == "home") {
+                if (panelPlaylist != null) {
+                    onPanelClosed()
+                    if (tab == "search") onNavigateToSearch() else if (tab == "library") onNavigateToLibrary()
+                } else if (tab == "home") {
                     viewModel?.returnToSearchOnDetailBack?.value = false
                     onNavigateToHome()
                 } else if (tab == "search") {
@@ -1785,7 +1803,7 @@ fun LibraryScreen(
 
         // Settings are now handled by full screen SettingsScreen
 
-        if (currentSubView !is SubView.PlaylistDetail) selectionBar(if (player?.currentMediaItem != null) 172.dp else 92.dp)
+        selectionBar(if (player?.currentMediaItem != null) 172.dp else 92.dp)
     }
 
     if (confirmDeleteSelected) {
@@ -2373,25 +2391,4 @@ private fun computeLibraryView(
                 genres = result.groupBy { it.genre },
                 folders = result.groupBy { it.folderName }
             )
-}
-
-/** Las listas propias se abren en el mismo panel flotante que las de Deezer; lo demás, a pantalla completa. */
-@Composable
-private fun ListPanel(enabled: Boolean, onDismiss: () -> Unit, overlay: @Composable BoxScope.() -> Unit, content: @Composable () -> Unit) {
-    if (!enabled) return content()
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.background,
-            modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.9f)
-        ) {
-            Box {
-                content()
-                overlay()
-            }
-        }
-    }
 }
