@@ -1,5 +1,11 @@
 package com.kevshupp.kevmusicplayer.playback
 
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.conflate
 import android.app.Application
 import android.content.ComponentName
 import android.net.Uri
@@ -58,6 +64,9 @@ private const val MAX_LOADED_LYRICS = 50
 
 data class SongLyrics(val lyrics: String?, val translatedLyrics: String?)
 
+/** Nombre de las listas de fusión: "Fusión con <amigo>". */
+const val BLEND_PREFIX = "Fusión con "
+
 class MediaBrowserViewModel(application: Application) : AndroidViewModel(application) {
     private var initialDbLoadJob: kotlinx.coroutines.Job? = null
     private var browserFuture: ListenableFuture<MediaBrowser>? = null
@@ -101,6 +110,7 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
     val homeMixes = androidx.compose.runtime.mutableStateOf<List<com.kevshupp.kevmusicplayer.data.HomeMix>>(emptyList())
 
     fun refreshHomeMixes() {
+        blendRefresh.value = System.currentTimeMillis()
         val songs = audioFilesWithStats.toList()
         if (songs.isEmpty()) return
         viewModelScope.launch {
@@ -2036,6 +2046,85 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
         playlistManager.deletePlaylist(name)
         realtimePlaylists.onPlaylistDeleted(name)
         triggerAutoSync()
+    }
+
+    // Fusiones con amigos (después de playlistManager, que es donde se muestran)
+    private val blendRefresh = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    /** Por nombre de lista, para marcar de quién es cada canción. */
+    val blends = mutableStateOf<Map<String, com.kevshupp.kevmusicplayer.data.social.BlendList>>(emptyMap())
+
+    init {
+        viewModelScope.launch { followBlends() }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private suspend fun followBlends() {
+        val telegram = com.kevshupp.kevmusicplayer.data.telegram.TelegramMusicClient
+        cloudUser.distinctUntilChangedBy { it?.takeIf { u -> u.isAuthenticated }?.uid }.collectLatest { user ->
+            if (user == null || !user.isAuthenticated) {
+                showBlends(emptyList())
+                return@collectLatest
+            }
+            val friends = com.kevshupp.kevmusicplayer.data.social.Friends.observe(user.uid)
+                .map { list -> list.filter { it.accepted }.map { it.friend } }
+                .distinctUntilChanged()
+                // Sin las reglas pegadas en la consola no hay amigos, pero la app sigue igual
+                .catch { emit(emptyList()) }
+            val onDemandReady = kotlinx.coroutines.flow.combine(telegram.enabled, telegram.authState, telegram.bot) { _, _, _ -> telegram.isReady }
+                .distinctUntilChanged()
+            kotlinx.coroutines.flow.combine(friends, onDemandReady, blendRefresh, androidx.compose.runtime.snapshotFlow { localAudioFiles.size }) { f, _, _, size -> f to size }
+                .conflate()
+                .collect { (list, size) ->
+                    // Espera a que la biblioteca termine de cargar
+                    kotlinx.coroutines.delay(3000)
+                    if (size > 0) rebuildBlends(user.uid, list)
+                }
+        }
+    }
+
+    private suspend fun rebuildBlends(uid: String, friends: List<com.kevshupp.kevmusicplayer.data.social.FriendProfile>) {
+        if (friends.isEmpty()) {
+            showBlends(emptyList())
+            return
+        }
+        val app = getApplication<android.app.Application>()
+        if (com.kevshupp.kevmusicplayer.data.telegram.OnDemandTracks.isEnabled(app)) {
+            com.kevshupp.kevmusicplayer.data.telegram.TelegramMusicClient.start(app)
+        }
+        val local = audioFilesWithStats.toList()
+        val liked = playlists[com.kevshupp.kevmusicplayer.ui.screens.FAVORITES_PLAYLIST].orEmpty().mapTo(HashSet()) { it.id }
+        val shareStats = cloudUser.value?.includeStats == true
+        val built = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val builder = com.kevshupp.kevmusicplayer.data.social.BlendBuilder
+            val mine = com.kevshupp.kevmusicplayer.data.social.Blend.taste(local, liked)
+            // Con las estadísticas fuera de la sincronización no se comparte nada
+            if (shareStats) quietly { builder.publishTaste(app, uid, friends.size, mine) }
+            friends.mapNotNull { friend -> quietly { builder.build(app, uid, friend, mine, local) } }
+        }
+        showBlends(built)
+    }
+
+    private suspend fun <T> quietly(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        com.kevshupp.kevmusicplayer.data.TelemetryLogger.logError(getApplication(), "Blend", "No se pudo armar la fusión", e)
+        null
+    }
+
+    private fun showBlends(lists: List<com.kevshupp.kevmusicplayer.data.social.BlendList>) {
+        val named = LinkedHashMap<String, com.kevshupp.kevmusicplayer.data.social.BlendList>()
+        lists.forEach { blend ->
+            val base = BLEND_PREFIX + blend.friend.name.substringBefore(' ')
+            var name = base
+            var n = 2
+            while (name in named) name = "$base ${n++}"
+            named[name] = blend
+        }
+        if (blends.value == named) return
+        blends.value = named
+        playlistManager.setBlends(named.mapValues { it.value.songs })
     }
 
     // Queue system

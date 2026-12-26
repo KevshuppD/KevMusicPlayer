@@ -437,7 +437,10 @@ fun HomeScreen(
                 HomeClipsSection(isEs = isEs)
 
                 // Mezclas automáticas y listas inteligentes, con portada de las carátulas de sus canciones
+                val blends = viewModel?.blends?.value.orEmpty()
+                // Las fusiones van primero; el resto conserva su orden
                 val smartLists = viewModel?.smartPlaylists?.filterValues { it.isNotEmpty() }.orEmpty()
+                    .entries.sortedByDescending { it.key in blends }.associate { it.key to it.value }
                 val discovery = rememberWeeklyDiscovery(viewModel, audioFiles)
                 // Fuera de la fila: el diálogo no debe cerrarse si la tarjeta sale de pantalla
                 val discoveryState = remember { ArtistOnlineState(com.kevshupp.kevmusicplayer.data.telegram.LibraryMatcher(emptyList())) }
@@ -489,7 +492,8 @@ fun HomeScreen(
                             val songs = smartLists[name].orEmpty()
                             HomeMixCard(
                                 title = name,
-                                subtitle = (if (isEs) "Lista inteligente · " else "Smart playlist · ") + songs.size,
+                                subtitle = (if (name in blends) (if (isEs) "Vuestros gustos · " else "Your blend · ")
+                                    else if (isEs) "Lista inteligente · " else "Smart playlist · ") + songs.size,
                                 songs = songs,
                                 smart = true,
                                 onClick = {

@@ -1338,6 +1338,17 @@ fun LibraryScreen(
 
                     // Songs listing under the sub-view
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        val origins = remember(subView, viewModel?.blends?.value) {
+                            val blend = (subView as? SubView.PlaylistDetail)?.let { viewModel?.blends?.value?.get(it.playlistName) }
+                            blend?.from?.mapValues { (_, from) ->
+                                when (from) {
+                                    com.kevshupp.kevmusicplayer.data.social.BlendFrom.BOTH -> "De ambos"
+                                    com.kevshupp.kevmusicplayer.data.social.BlendFrom.MINE -> "Tuya"
+                                    com.kevshupp.kevmusicplayer.data.social.BlendFrom.FRIEND -> "De ${blend.friend.name.substringBefore(' ')}"
+                                }
+                            }.orEmpty()
+                        }
+                        androidx.compose.runtime.CompositionLocalProvider(LocalSongOrigins provides origins) {
                         SongListView(
                             songs = if (artistTabbed && artistTab != ArtistTab.LOCAL) emptyList() else subSongs,
                             showTrackNumbers = subView is SubView.AlbumDetail,
@@ -1741,6 +1752,7 @@ fun LibraryScreen(
                                 }
                             }
                         )
+                        }
                         ArtistOnlineAlbumDialog(artistOnline, viewModel, { onFileClick(it, subSongs) }, getLocalized)
                     }
                 }

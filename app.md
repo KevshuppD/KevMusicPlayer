@@ -99,7 +99,7 @@ graph TD
 ## Qué leer según la tarea
 | Si vas a tocar… | Lee |
 |---|---|
-| Inicio de sesión, Firestore, copias, onboarding | `app/docs/nube.md` |
+| Inicio de sesión, Firestore, copias, onboarding, amigos (`data/social/`) | `app/docs/nube.md` |
 | `playback/`, Room, MediaStore, escribir etiquetas, carátulas, fotos de artistas | `app/docs/reglas-nucleo.md` |
 | Ajustes, `LibraryScreen`, Normalizar, duplicados, integridad, "Hecho para ti", pixel art | `app/docs/ajustes-herramientas.md` |
 | Telegram, bajo demanda, reparar canciones | `app/docs/telegram.md` |

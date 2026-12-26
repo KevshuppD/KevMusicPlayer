@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<host-apdu-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/friend_nfc_service"
+    android:requireDeviceUnlock="true">
+    <aid-group
+        android:category="other"
+        android:description="@string/friend_nfc_service">
+        <!-- F0 + "KEVMUSIC" (FriendNfc.AID) -->
+        <aid-filter android:name="F04B45564D55534943" />
+    </aid-group>
+</host-apdu-service>

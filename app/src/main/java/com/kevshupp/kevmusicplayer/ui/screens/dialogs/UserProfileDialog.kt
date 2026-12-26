@@ -36,6 +36,8 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.SubcomposeAsyncImage
 import com.kevshupp.kevmusicplayer.data.cloud.CloudBackupMetadata
 import com.kevshupp.kevmusicplayer.playback.MediaBrowserViewModel
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -329,6 +331,24 @@ fun UserProfileDialog(
                             fontWeight = FontWeight.Medium
                         )
                     }
+
+                    var showFriends by remember { mutableStateOf(false) }
+                    val pendingRequests by remember(user.uid) {
+                        com.kevshupp.kevmusicplayer.data.social.Friends.observe(user.uid)
+                            .map { list -> list.count { !it.accepted && it.incoming } }
+                            // Sin reglas o sin red, el botón sigue funcionando sin contador
+                            .catch { emit(0) }
+                    }.collectAsState(initial = 0)
+                    FilledTonalButton(onClick = { showFriends = true }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Rounded.Group, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(getLocalized("Amigos", "Friends"))
+                        if (pendingRequests > 0) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Badge { Text("$pendingRequests") }
+                        }
+                    }
+                    if (showFriends) FriendsDialog(user) { showFriends = false }
 
                     // Auto sync toggle row
                     Surface(

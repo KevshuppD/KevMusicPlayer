@@ -29,6 +29,11 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
 
+    <!-- Agregar amigos juntando los teléfonos -->
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
+    <uses-feature android:name="android.hardware.nfc.hce" android:required="false" />
+
     <application
         android:name=".KevMusicPlayerApplication"
         android:allowBackup="false"
@@ -43,7 +48,16 @@
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
-            android:theme="@style/Theme.KevMusicPlayer" />
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.KevMusicPlayer">
+            <!-- El QR de amigo leído con la cámara del teléfono -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="kevmusic" android:host="friend" />
+            </intent-filter>
+        </activity>
 
         <!-- Un acceso del launcher por tema, cada uno con su icono (LauncherIcon.kt). Solo uno está activo a la vez -->
         <activity-alias
@@ -361,6 +375,18 @@
             android:name=".data.BackgroundTasksService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name=".data.social.FriendNfcService"
+            android:exported="true"
+            android:permission="android.permission.BIND_NFC_SERVICE">
+            <intent-filter>
+                <action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.nfc.cardemulation.host_apdu_service"
+                android:resource="@xml/friend_apdu_service" />
+        </service>
 
         <receiver
             android:name=".data.alarm.MusicAlarmReceiver"

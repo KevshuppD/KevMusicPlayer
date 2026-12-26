@@ -62,6 +62,18 @@ class PlaylistManager(
     }
 
 
+    /** Fusiones con amigos: listas de solo lectura que se muestran junto a las inteligentes. */
+    private var blends: Map<String, List<AudioFile>> = emptyMap()
+
+    fun setBlends(lists: Map<String, List<AudioFile>>) {
+        val gone = blends.keys - lists.keys
+        blends = lists
+        gone.forEach { smartPlaylists.remove(it) }
+        smartPlaylists.putAll(lists)
+        // Cancela un cálculo en curso que aún tuviera las anteriores
+        updateSmartPlaylists(statsOnly = true)
+    }
+
     private var smartPlaylistsJob: kotlinx.coroutines.Job? = null
 
     /**
@@ -73,6 +85,7 @@ class PlaylistManager(
         // Snapshot the Compose state here, on the caller's thread, instead of reading it from the IO dispatcher
         val configs = smartPlaylistConfigs.toList()
         val previous = smartPlaylists.toMap()
+        val blendsNow = blends
         smartPlaylistsJob?.cancel()
         smartPlaylistsJob = scope.launch {
             val updatedMap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -149,6 +162,7 @@ class PlaylistManager(
                         tempMap["Recomendaciones"] = emptyList()
                     }
                 }
+                tempMap.putAll(blendsNow)
                 tempMap
             }
 

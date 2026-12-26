@@ -225,7 +225,7 @@ fun SongListItem(
             )
             Spacer(modifier = Modifier.height(if (isCompact) 2.dp else 3.dp))
             Text(
-                text = "${song.artist} • ${song.album}",
+                text = LocalSongOrigins.current[song.id]?.let { "$it • ${song.artist}" } ?: "${song.artist} • ${song.album}",
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                 fontSize = if (isCompact) 11.sp else 12.sp,
                 maxLines = 1,
@@ -1050,6 +1050,9 @@ fun ConditionRow(
     }
 }
 
+/** De quién es cada canción de una fusión ("Tuya", "De ambos"…), por id. Vacío en el resto de listas. */
+val LocalSongOrigins = androidx.compose.runtime.compositionLocalOf<Map<Long, String>> { emptyMap() }
+
 const val FAVORITES_PLAYLIST = "Favoritos"
 private val FavoritesGradient = Brush.linearGradient(listOf(Color(0xFFFF4081), Color(0xFFB0003A)))
 
@@ -1090,7 +1093,7 @@ private fun PlaylistListRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(name, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onBackground)
                 Text(
-                    text = (if (isSmart) "Inteligente · " else "") + "$songCount ${if (songCount == 1) "canción" else "canciones"}",
+                    text = (if (name.startsWith(com.kevshupp.kevmusicplayer.playback.BLEND_PREFIX)) "Fusión · " else if (isSmart) "Inteligente · " else "") + "$songCount ${if (songCount == 1) "canción" else "canciones"}",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
                 )

@@ -174,6 +174,10 @@ class MainActivity : ComponentActivity() {
     /** El widget de videos abre la app directamente en "Mis videos". */
     private fun handleLaunchIntent(intent: Intent?) {
         if (intent?.action == ACTION_OPEN_CLIPS) openClipHistoryRequest.value = true
+        if (intent?.action == Intent.ACTION_VIEW && intent.data?.scheme == "kevmusic") {
+            com.kevshupp.kevmusicplayer.data.social.Friends.pendingCode.value =
+                com.kevshupp.kevmusicplayer.data.social.Friends.parseCode(intent.data.toString())
+        }
         if (intent?.action == ACTION_OPEN_TOOL) openToolRequest.value = intent.getStringExtra("tool")
     }
 
@@ -273,6 +277,14 @@ fun AppNavigation() {
     }
 
     BackgroundRestrictionWarning()
+
+    val friendCode by com.kevshupp.kevmusicplayer.data.social.Friends.pendingCode.collectAsState()
+    friendCode?.let { code ->
+        val cloudUser by viewModel.cloudUser.collectAsState()
+        com.kevshupp.kevmusicplayer.ui.screens.dialogs.FriendsDialog(cloudUser, code) {
+            com.kevshupp.kevmusicplayer.data.social.Friends.pendingCode.value = null
+        }
+    }
 
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
