@@ -477,6 +477,7 @@ fun SearchScreen(
     optionsFor?.let { song ->
         SongOptionsBottomSheet(
             song = song,
+            sourceName = viewModel?.playSource?.takeIf { song.id.toString() == viewModel.browser.value?.currentMediaItem?.mediaId && song.id.toString() in it.ids }?.title,
             onDismissRequest = { optionsFor = null },
             onPlayNextClick = { optionsFor = null; viewModel?.playNext(song) },
             onAddToQueueClick = { optionsFor = null; viewModel?.addToQueue(song) },

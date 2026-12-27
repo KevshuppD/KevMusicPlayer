@@ -99,7 +99,8 @@ fun SongListItem(
     onPlayDirectly: ((AudioFile) -> Unit)?,
     modifier: Modifier = Modifier,
     isCompact: Boolean = false,
-    songStyle: String = "modern"
+    songStyle: String = "modern",
+    isCurrent: Boolean = false
 ) {
     val isModern = songStyle == "modern"
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -128,6 +129,7 @@ fun SongListItem(
             .background(
                 when {
                     isSelected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                    isCurrent -> MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                     isModern -> Color.Transparent
                     enableCardTransparency -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f)
                     else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
@@ -135,6 +137,7 @@ fun SongListItem(
             )
             .then(
                 if (isSelected) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(cornerRadius))
+                else if (isCurrent) Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), RoundedCornerShape(cornerRadius))
                 else Modifier
             )
             .combinedClickable(
@@ -218,7 +221,7 @@ fun SongListItem(
             Text(
                 text = song.title,
                 fontWeight = if (isModern) FontWeight.SemiBold else FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 fontSize = if (isCompact) 14.sp else 15.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -273,7 +276,8 @@ fun SongListView(
     bottomPadding: androidx.compose.ui.unit.Dp = 160.dp,
     headerContent: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = null,
     footerContent: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = null,
-    showIndex: Boolean = true
+    showIndex: Boolean = true,
+    currentSongId: Long? = null
 ) {
     val isModern = songStyle == "modern"
     Box(modifier = Modifier.fillMaxSize()) {
@@ -312,7 +316,8 @@ fun SongListView(
                     onSongClick = onSongClick,
                     onSongLongClick = onSongLongClick,
                     onSongSelectToggle = onSongSelectToggle,
-                    onPlayDirectly = onPlayDirectly
+                    onPlayDirectly = onPlayDirectly,
+                    isCurrent = song.id == currentSongId
                 )
             }
             footerContent?.invoke(this)
@@ -1995,7 +2000,8 @@ fun SongOptionsBottomSheet(
     onAddToPlaylistClick: () -> Unit,
     onRemoveFromPlaylistClick: (() -> Unit)? = null,
     onEditMetadataClick: () -> Unit,
-    onDeleteClick: () -> Unit
+    onDeleteClick: () -> Unit,
+    sourceName: String? = null
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -2059,6 +2065,16 @@ fun SongOptionsBottomSheet(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (sourceName != null) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = (if (java.util.Locale.getDefault().language == "es") "De: " else "From: ") + sourceName,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 

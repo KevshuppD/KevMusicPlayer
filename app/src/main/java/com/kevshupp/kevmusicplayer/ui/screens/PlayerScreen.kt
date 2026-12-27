@@ -617,20 +617,28 @@ fun PlayerScreen(
 
                 // Arriba, de qué álbum viene la canción (sin álbum conocido, el rótulo de siempre)
                 val headerAlbum = currentSongFile?.album?.takeIf { it.isNotBlank() && !it.contains("unknown", ignoreCase = true) && it != "<unknown>" }
+                // Si la canción salió de una lista o mezcla, se muestra eso en lugar del álbum
+                val source = viewModel?.playSource?.takeIf { playerState.currentSong?.mediaId in it.ids }
+                val headerName = source?.title ?: headerAlbum
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
                 ) {
                     Text(
-                        text = if (headerAlbum != null) (if (isEs) "DEL ÁLBUM" else "FROM THE ALBUM") else (if (isEs) "REPRODUCIENDO" else "NOW PLAYING"),
+                        text = when {
+                            source?.key?.startsWith("mix:") == true -> if (isEs) "DESDE LA MEZCLA" else "FROM THE MIX"
+                            source != null -> if (isEs) "DESDE LA LISTA" else "FROM THE PLAYLIST"
+                            headerAlbum != null -> if (isEs) "DEL ÁLBUM" else "FROM THE ALBUM"
+                            else -> if (isEs) "REPRODUCIENDO" else "NOW PLAYING"
+                        },
                         fontWeight = FontWeight.Bold,
-                        fontSize = if (headerAlbum != null) 10.sp else 12.sp,
+                        fontSize = if (headerName != null) 10.sp else 12.sp,
                         letterSpacing = 2.sp,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    if (headerAlbum != null) {
+                    if (headerName != null) {
                         Text(
-                            text = headerAlbum,
+                            text = headerName,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onBackground,

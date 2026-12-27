@@ -1068,6 +1068,36 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
         else com.kevshupp.kevmusicplayer.data.BackgroundTasks.finish("deepscan")
     }, onComplete)
 
+    /** Lista o mezcla de la que salió la cola: la marca el reproductor y la pone primera en "Hecho para ti". */
+    data class PlaySource(val key: String, val title: String, val ids: Set<String>)
+
+    var playSource by mutableStateOf(run {
+        val prefs = getApplication<Application>().getSharedPreferences("playback_prefs", android.content.Context.MODE_PRIVATE)
+        val key = prefs.getString("source_key", null) ?: return@run null
+        PlaySource(key, prefs.getString("source_title", key) ?: key, prefs.getString("source_ids", "").orEmpty().split(",").toSet())
+    })
+        private set
+    private var nextSource: Pair<String, String>? = null
+
+    /**
+     * Llamar antes de reproducir desde una lista o mezcla. Se aplica en el siguiente [playFile] o [shuffleAll]
+     * (el aleatorio de la pantalla llega con retraso, tras cargar la carátula); sin esta llamada, el origen se borra.
+     */
+    fun playingFrom(key: String, title: String) {
+        nextSource = key to title
+    }
+
+    private fun applyPlaySource(queue: List<AudioFile>) {
+        val source = nextSource?.let { (key, title) -> PlaySource(key, title, queue.mapTo(HashSet()) { it.id.toString() }) }
+        nextSource = null
+        playSource = source
+        getApplication<Application>().getSharedPreferences("playback_prefs", android.content.Context.MODE_PRIVATE).edit()
+            .putString("source_key", source?.key)
+            .putString("source_title", source?.title)
+            .putString("source_ids", source?.ids?.joinToString(","))
+            .apply()
+    }
+
     fun playFile(file: AudioFile, customQueue: List<AudioFile>? = null) {
         val b = browser.value ?: return
 
@@ -1084,6 +1114,7 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
         val baseQueue = customQueue ?: localAudioFiles
         val fullQueue = if (baseQueue.any { it.id == file.id }) baseQueue else listOf(file) + baseQueue
         queueManager.setOriginalQueue(fullQueue.toList())
+        applyPlaySource(fullQueue)
         val fullIndex = fullQueue.indexOfFirst { it.id == file.id }.coerceAtLeast(0)
         
         // Limit queue size to 1500 items to avoid IPC TransactionTooLargeException
@@ -1141,6 +1172,7 @@ class MediaBrowserViewModel(application: Application) : AndroidViewModel(applica
         val fullQueue = (customQueue ?: localAudioFiles).toList()
         if (fullQueue.isEmpty()) return null
         queueManager.setOriginalQueue(fullQueue)
+        applyPlaySource(fullQueue)
 
         val random = kotlin.random.Random(System.nanoTime())
         val shuffledList = if (startSong != null) {

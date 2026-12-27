@@ -29,16 +29,12 @@ enum class BlendStyle(val sharedShare: Float, val friendShare: Float) {
 /** Candidatas de cada grupo, en orden de preferencia. Hay más de las que caben: unas pueden no encontrarse. */
 data class BlendCandidates(val shared: List<TasteSong>, val friend: List<TasteSong>, val mine: List<TasteSong>)
 
-/** Cuántas del amigo y cuántas mías entran además de las compartidas. */
-data class BlendQuota(val friend: Int, val mine: Int)
-
 /** Mezcla de gustos de dos personas. Lógica pura: ver `BlendTest`. */
 object Blend {
     const val TASTE_SIZE = 150
     const val DEFAULT_SIZE = 50
     private const val LIKED_WEIGHT = 20
     private const val ROTATION_POOL = 80
-    private const val MIN_MINE = 5
 
     private fun weight(song: TasteSong) = song.plays + if (song.liked) LIKED_WEIGHT else 0
 
@@ -76,13 +72,6 @@ object Blend {
     /** Cuántas del amigo intentar encontrar, con [shared] compartidas ya dentro. */
     fun friendTarget(shared: Int, size: Int, style: BlendStyle) = ((size - shared) * style.friendShare).toInt()
 
-    /**
-     * Las mías acompañan a las del amigo que sí se encontraron, para que la lista no sea casi toda mía.
-     * Si de él no hay casi nada (sin bajo demanda), entran unas pocas.
-     */
-    fun quota(shared: Int, friendFound: Int, size: Int, style: BlendStyle): BlendQuota {
-        val friend = minOf(friendFound, friendTarget(shared, size, style))
-        val mine = (friend * (1 - style.friendShare) / style.friendShare).toInt().coerceAtLeast(MIN_MINE)
-        return BlendQuota(friend, minOf(mine, size - shared - friend))
-    }
+    /** Las mías completan lo que falte: la lista tiene el tamaño pedido aunque del amigo se encuentren pocas. */
+    fun mineTarget(shared: Int, friendFound: Int, size: Int) = (size - shared - friendFound).coerceAtLeast(0)
 }

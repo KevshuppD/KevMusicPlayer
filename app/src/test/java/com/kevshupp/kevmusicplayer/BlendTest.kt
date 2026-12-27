@@ -28,23 +28,8 @@ class BlendTest {
     }
 
     @Test
-    fun mineNeverOutnumberTheFriendsWhenBalanced() {
-        val quota = Blend.quota(shared = 10, friendFound = 12, size = 50, style = BlendStyle.BALANCED)
-        assertEquals(12, quota.friend)
-        assertEquals(12, quota.mine)
-    }
-
-    @Test
-    fun fillsTheSizeAccordingToStyle() {
-        val balanced = Blend.quota(shared = 10, friendFound = 80, size = 50, style = BlendStyle.BALANCED)
-        assertEquals(20 to 20, balanced.friend to balanced.mine)
-        val friend = Blend.quota(shared = 10, friendFound = 80, size = 50, style = BlendStyle.FRIEND)
-        assertTrue(friend.friend >= 3 * friend.mine - 3)
-    }
-
-    @Test
-    fun withoutFriendSongsKeepsOnlyAFewOfMine() {
-        val quota = Blend.quota(shared = 4, friendFound = 0, size = 50, style = BlendStyle.BALANCED)
-        assertEquals(0 to 5, quota.friend to quota.mine)
+    fun mineFillUpToTheRequestedSize() {
+        assertEquals(57, Blend.mineTarget(shared = 10, friendFound = 13, size = 80))
+        assertEquals(0, Blend.mineTarget(shared = 24, friendFound = 60, size = 80))
     }
 }

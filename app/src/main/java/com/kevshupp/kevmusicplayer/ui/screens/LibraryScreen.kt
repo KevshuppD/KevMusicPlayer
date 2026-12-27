@@ -309,7 +309,11 @@ fun LibraryScreen(
     val filteredFiles = libraryView.filtered
 
     // Active song target index calculations for scrolling
-    val currentPlayingMediaId = player?.currentMediaItem?.mediaId?.toLongOrNull()
+    val currentPlayingMediaId = rememberPlayerState(player).currentSong?.mediaId?.toLongOrNull()
+    // Antes de reproducir desde una lista, se anota cuál es (ver MediaBrowserViewModel.playingFrom)
+    fun markPlaylistSource() {
+        (currentSubView as? SubView.PlaylistDetail)?.let { viewModel?.playingFrom(it.playlistName, it.playlistName) }
+    }
     val scrollTargetIndex by remember(filteredFiles, currentPlayingMediaId, currentSubView, selectedTab, viewModel?.playlists, viewModel?.smartPlaylists) {
         derivedStateOf {
             if (currentPlayingMediaId == null) return@derivedStateOf -1
@@ -910,6 +914,7 @@ fun LibraryScreen(
                                     }
                                     val shownSongs = if (temporary.isEmpty()) filteredFiles else filteredFiles + temporary
                                     SongListView(
+                                        currentSongId = currentPlayingMediaId,
                                         songs = shownSongs,
                                         listState = songsListState,
                                         isCompact = isCompact,
@@ -1340,6 +1345,7 @@ fun LibraryScreen(
                         }
                         androidx.compose.runtime.CompositionLocalProvider(LocalSongOrigins provides origins) {
                         SongListView(
+                            currentSongId = currentPlayingMediaId,
                             songs = if (artistTabbed && artistTab != ArtistTab.LOCAL) emptyList() else subSongs,
                             showTrackNumbers = subView is SubView.AlbumDetail,
                             listState = subViewSongsListState,
@@ -1392,6 +1398,7 @@ fun LibraryScreen(
                                 isMultiSelectMode = newSelection.isNotEmpty()
                             },
                             onPlayDirectly = { song ->
+                                markPlaylistSource()
                                 onFileClick(song, subSongs)
                             },
                             headerContent = {
@@ -1630,9 +1637,15 @@ fun LibraryScreen(
                                         Spacer(modifier = Modifier.height(16.dp))
                                         
                                         CollectionActions(
-                                            onPlay = { if (subSongs.isNotEmpty()) onFileClick(subSongs.first(), subSongs) },
+                                            onPlay = {
+                                                if (subSongs.isNotEmpty()) {
+                                                    markPlaylistSource()
+                                                    onFileClick(subSongs.first(), subSongs)
+                                                }
+                                            },
                                             onShuffle = {
                                                 if (subSongs.isNotEmpty()) {
+                                                    markPlaylistSource()
                                                     if (onShuffleClick != null) onShuffleClick(subSongs, null)
                                                     else viewModel?.shuffleAll(subSongs, null)?.let { onFileClick(it, subSongs) }
                                                 }
@@ -2180,6 +2193,9 @@ fun LibraryScreen(
         SongOptionsBottomSheet(
             song = songForOptionsSheet!!,
             playlistContextName = playlistContextForOptionsSheet,
+            // La lista abierta o, fuera de una, aquella desde la que está sonando
+            sourceName = (currentSubView as? SubView.PlaylistDetail)?.playlistName
+                ?: viewModel?.playSource?.takeIf { songForOptionsSheet!!.id == currentPlayingMediaId && currentPlayingMediaId.toString() in it.ids }?.title,
             onDismissRequest = { songForOptionsSheet = null },
             onPlayNextClick = {
                 val s = songForOptionsSheet!!

@@ -445,6 +445,43 @@ fun HomeScreen(
                 // Fuera de la fila: el diálogo no debe cerrarse si la tarjeta sale de pantalla
                 val discoveryState = remember { ArtistOnlineState(com.kevshupp.kevmusicplayer.data.telegram.LibraryMatcher(emptyList())) }
                 ArtistOnlineAlbumDialog(discoveryState, viewModel, { onFileClick(it, listOf(it)) }) { es, en -> if (isEs) es else en }
+                // La mezcla o lista que está sonando pasa al principio
+                val nowPlayingId = rememberPlayerState(player).currentSong?.mediaId
+                val playingKey = viewModel?.playSource?.takeIf { nowPlayingId in it.ids }?.key
+                val playingMix = homeMixes.firstOrNull { "mix:" + it.id == playingKey }
+                val playingList = playingKey?.takeIf { it in smartLists }
+                val mixCard: @Composable (com.kevshupp.kevmusicplayer.data.HomeMix) -> Unit = { mix ->
+                    val title = if (isEs) mix.titleEs else mix.titleEn
+                    HomeMixCard(
+                        title = title,
+                        subtitle = if (isEs) mix.subtitleEs else mix.subtitleEn,
+                        songs = mix.songs,
+                        smart = false,
+                        onClick = {
+                            mix.songs.firstOrNull()?.let {
+                                viewModel?.playingFrom("mix:" + mix.id, title)
+                                onFileClick(it, mix.songs)
+                            }
+                        }
+                    )
+                }
+                val smartCard: @Composable (String) -> Unit = { name ->
+                    val songs = smartLists[name].orEmpty()
+                    HomeMixCard(
+                        title = name,
+                        subtitle = blends[name]?.problem ?: (if (name in blends) (if (isEs) "Vuestros gustos · " else "Your blend · ")
+                            else if (isEs) "Lista inteligente · " else "Smart playlist · ") + songs.size,
+                        songs = songs,
+                        smart = true,
+                        onClick = {
+                            val problem = blends[name]?.problem
+                            if (problem != null) android.widget.Toast.makeText(context, problem, android.widget.Toast.LENGTH_LONG).show()
+                            else if (viewModel != null) {
+                                viewModel.homePlaylist.value = name
+                            }
+                        }
+                    )
+                }
                 if (homeMixes.isNotEmpty() || smartLists.isNotEmpty() || discovery.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(24.dp))
                     Text(
@@ -455,11 +492,13 @@ fun HomeScreen(
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     LazyRow(
-                        state = rememberRowFromStart(homeMixes.firstOrNull()?.id ?: smartLists.keys.firstOrNull()),
+                        state = rememberRowFromStart(playingKey ?: homeMixes.firstOrNull()?.id ?: smartLists.keys.firstOrNull()),
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         contentPadding = PaddingValues(horizontal = 20.dp)
                     ) {
+                        if (playingMix != null) item(key = "mix_" + playingMix.id) { mixCard(playingMix) }
+                        if (playingList != null) item(key = "smart_$playingList") { smartCard(playingList) }
                         if (discovery.isNotEmpty()) item(key = "discovery") {
                             val preview = remember(discovery) { discovery.map { com.kevshupp.kevmusicplayer.data.telegram.OnDemandTracks.toAudioFile(it) } }
                             val matcher = rememberLibraryMatcher(audioFiles)
@@ -479,32 +518,8 @@ fun HomeScreen(
                                 }
                             )
                         }
-                        items(homeMixes, key = { "mix_" + it.id }) { mix ->
-                            HomeMixCard(
-                                title = if (isEs) mix.titleEs else mix.titleEn,
-                                subtitle = if (isEs) mix.subtitleEs else mix.subtitleEn,
-                                songs = mix.songs,
-                                smart = false,
-                                onClick = { mix.songs.firstOrNull()?.let { onFileClick(it, mix.songs) } }
-                            )
-                        }
-                        items(smartLists.keys.toList(), key = { "smart_$it" }) { name ->
-                            val songs = smartLists[name].orEmpty()
-                            HomeMixCard(
-                                title = name,
-                                subtitle = blends[name]?.problem ?: (if (name in blends) (if (isEs) "Vuestros gustos · " else "Your blend · ")
-                                    else if (isEs) "Lista inteligente · " else "Smart playlist · ") + songs.size,
-                                songs = songs,
-                                smart = true,
-                                onClick = {
-                                    val problem = blends[name]?.problem
-                                    if (problem != null) android.widget.Toast.makeText(context, problem, android.widget.Toast.LENGTH_LONG).show()
-                                    else if (viewModel != null) {
-                                        viewModel.homePlaylist.value = name
-                                    }
-                                }
-                            )
-                        }
+                        items(homeMixes.filter { it != playingMix }, key = { "mix_" + it.id }) { mix -> mixCard(mix) }
+                        items(smartLists.keys.filter { it != playingList }, key = { "smart_$it" }) { name -> smartCard(name) }
                     }
                 }
 

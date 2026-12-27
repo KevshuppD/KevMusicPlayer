@@ -27,7 +27,7 @@ data class BlendList(
  */
 object BlendBuilder {
     private const val PREFS = "blend_prefs"
-    private const val VERSION = 2
+    private const val VERSION = 3
     private const val MIN_SONGS = 1
 
     /** Las fusiones que creó el usuario (uid de cada amigo). Solo esas se muestran. */
@@ -110,12 +110,14 @@ object BlendBuilder {
 
         val shared = take(candidates.shared, Blend.sharedCount(candidates.shared.size, size, style))
         val friends = take(candidates.friend, Blend.friendTarget(shared.size, size, style))
-        val own = take(candidates.mine, Blend.quota(shared.size, friends.size, size, style).mine)
+        val own = take(candidates.mine, Blend.mineTarget(shared.size, friends.size, size))
+        // Si ni con las mías se llega, entran más de las compartidas
+        val moreShared = take(candidates.shared, size - shared.size - friends.size - own.size)
         val from = HashMap<Long, BlendFrom>()
-        shared.forEach { from[it.id] = BlendFrom.BOTH }
+        (shared + moreShared).forEach { from[it.id] = BlendFrom.BOTH }
         friends.forEach { from[it.id] = BlendFrom.FRIEND }
         own.forEach { from[it.id] = BlendFrom.MINE }
-        val songs = (shared + friends + own).shuffled(Random(seed))
+        val songs = (shared + moreShared + friends + own).shuffled(Random(seed))
         if (songs.size < MIN_SONGS) {
             return BlendList(friend, problem = if (!enabled) "Activa bajo demanda" else if (!ready) "Esperando a Telegram" else "No se encontraron canciones")
         }
