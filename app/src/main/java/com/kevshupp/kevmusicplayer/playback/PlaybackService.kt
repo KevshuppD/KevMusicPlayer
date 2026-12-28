@@ -984,8 +984,23 @@ class PlaybackService : MediaLibraryService() {
     private fun audioAttributes(usage: Int) =
         AudioAttributes.Builder().setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).setUsage(usage).build()
 
+    /**
+     * Android 17 silencia sin error el audio que arranca en segundo plano si no hay un servicio en primer plano
+     * iniciado con la app visible o por el usuario, y el aviso de Bluetooth no sirve para iniciarlo. Con la
+     * autoreanudación activada se conserva ese primer plano en pausa (Media3 lo suelta a los 10 min).
+     */
+    private fun keepForegroundForBluetooth(): Boolean =
+        Build.VERSION.SDK_INT >= 37 &&
+            PreferenceConstants.getSettingsPrefs(this)
+                .getBoolean(PreferenceConstants.KEY_BLUETOOTH_RESUME_ENABLED, false) &&
+            (mediaLibrarySession?.player?.mediaItemCount ?: 0) > 0
+
+    private fun isInForeground() = foregroundServiceType != android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = mediaLibrarySession?.player
+        // Con autoreanudación, quitar la app de recientes en pausa tampoco para el servicio
+        if (keepForegroundForBluetooth() && isInForeground()) return
         if (player != null && (player.isPlaying || player.playWhenReady)) {
             return
         }
@@ -1003,7 +1018,9 @@ class PlaybackService : MediaLibraryService() {
         session,
         // Transmitiendo (DLNA/Chromecast) el reproductor local está en pausa, pero el servicio debe seguir en primer plano:
         // si no, Android congela el sondeo de la TV y el servidor de audio y la transmisión se corta en segundo plano
-        startInForegroundRequired || com.kevshupp.kevmusicplayer.data.cast.CastController.isCasting
+        startInForegroundRequired || com.kevshupp.kevmusicplayer.data.cast.CastController.isCasting ||
+            // Solo si ya está en primer plano o la app está visible: desde segundo plano no daría permiso de audio
+            (keepForegroundForBluetooth() && (isInForeground() || isAppVisible()))
     )
 
     private fun onUpdateNotificationInner(session: MediaSession, startInForegroundRequired: Boolean) {
@@ -1017,8 +1034,7 @@ class PlaybackService : MediaLibraryService() {
         // en segundo plano. Mientras la app está visible startForeground sí se permite, y una vez
         // en primer plano el sistema ignora los startForeground posteriores sin quitárselo, así
         // que se pide igualmente y la notificación se actualiza con notify().
-        val isForeground = foregroundServiceType != android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE
-        if (restricted && startInForegroundRequired && (isForeground || isAppVisible())) {
+        if (restricted && startInForegroundRequired && (isInForeground() || isAppVisible())) {
             super.onUpdateNotification(session, true)
             repostNotificationIfRestricted()
             return
@@ -1256,6 +1272,9 @@ class PlaybackService : MediaLibraryService() {
                                 (deviceAddress != null && allowedDevices.contains(deviceAddress))
 
                         if (isAllowed) {
+                            if (Build.VERSION.SDK_INT >= 37 && !isInForeground()) {
+                                TelemetryLogger.logWarn(context, "Playback_Bluetooth", "Service is not in the foreground: Android will block audio")
+                            }
                             serviceScope.launch {
                                 kotlinx.coroutines.delay(1500L)
                                 mediaLibrarySession?.player?.play()

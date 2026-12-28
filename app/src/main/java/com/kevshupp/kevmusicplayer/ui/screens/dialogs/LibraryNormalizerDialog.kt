@@ -42,7 +42,7 @@ fun LibraryNormalizerDialog(viewModel: MediaBrowserViewModel, title: String = "N
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surface,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.9f)
         ) {
             Column(Modifier.fillMaxSize().padding(20.dp)) {

@@ -1307,9 +1307,8 @@ fun MusicInsightsScreen(
                         )
                     }
             ) {
-                // Fondo liso teñido con el tema; cada historia alterna el acento
-                val slideTint = listOf(storyAccent, storyAccent2, storyAccent3)[currentSlide % 3]
-                val background = lerp(Color.Black, slideTint, 0.14f)
+                // Fondo neutro como el de la cola; el tema solo pone los acentos
+                val background = com.kevshupp.kevmusicplayer.ui.theme.dialogColor()
 
                 Box(
                     modifier = Modifier
@@ -1834,7 +1833,7 @@ fun MusicInsightsScreen(
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .background(lerp(Color.Black, storyAccent, 0.1f))
+                                                .background(com.kevshupp.kevmusicplayer.ui.theme.dialogPanelColor())
                                                 .padding(20.dp)
                                         ) {
                                             Column(

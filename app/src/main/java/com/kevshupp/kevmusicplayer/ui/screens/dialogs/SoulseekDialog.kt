@@ -64,7 +64,7 @@ fun SoulseekDialog(librarySongs: List<AudioFile>, onDismiss: () -> Unit) {
         Surface(
             modifier = Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.92f),
             shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.background
+            color = MaterialTheme.colorScheme.surfaceContainer
         ) {
             Column(Modifier.fillMaxSize().padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

@@ -74,7 +74,14 @@ fun DevicesDialog(
     val es = remember { context.resources.configuration.locales[0].language == "es" }
     fun t(a: String, b: String) = if (es) a else b
 
-    LaunchedEffect(Unit) { AudioOutputs.start(context) }
+    // El cambio de salida desde el selector del sistema no da aviso: se relee solo con el diálogo abierto
+    LaunchedEffect(Unit) {
+        AudioOutputs.start(context)
+        while (true) {
+            kotlinx.coroutines.delay(1000)
+            AudioOutputs.refresh()
+        }
+    }
     var choosing by remember { mutableStateOf<CastController.Device?>(null) }
     val outputs by AudioOutputs.outputs.collectAsState()
     val connectOn = remember { RemoteControlServer.isEnabled(context) }

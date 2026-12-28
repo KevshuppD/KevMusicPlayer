@@ -1747,7 +1747,7 @@ fun PlayerScreen(
             ModalBottomSheet(
                 onDismissRequest = { showQueueSheet = false },
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                containerColor = Color(0xFF0D0F18),
+                containerColor = com.kevshupp.kevmusicplayer.ui.theme.dialogColor(),
                 dragHandle = {
                     Box(
                         modifier = Modifier

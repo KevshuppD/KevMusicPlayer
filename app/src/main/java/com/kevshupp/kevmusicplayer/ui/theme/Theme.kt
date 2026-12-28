@@ -181,6 +181,8 @@ fun KevMusicPlayerTheme(
     var currentPixelArtCovers by remember { mutableStateOf(prefs.getBoolean("pixel_album_art", false)) }
     var currentPixelArtLevel by remember { mutableStateOf(prefs.getInt("pixel_album_art_level", 1)) }
     var currentPixelArtPalette by remember { mutableStateOf(prefs.getBoolean("pixel_album_art_palette", false)) }
+    var neutralScreens by remember { mutableStateOf(prefs.getString("screen_background", "theme") == "neutral") }
+    var tintedWindows by remember { mutableStateOf(prefs.getBoolean("window_background_theme", false)) }
     
     // Store strong references to the change listeners so they are not garbage collected
     val listener = remember {
@@ -207,6 +209,10 @@ fun KevMusicPlayerTheme(
                 currentPixelArtCovers = p.getBoolean("pixel_album_art", false)
             } else if (key == "pixel_album_art_level") {
                 currentPixelArtLevel = p.getInt("pixel_album_art_level", 1)
+            } else if (key == "screen_background") {
+                neutralScreens = p.getString("screen_background", "theme") == "neutral"
+            } else if (key == "window_background_theme") {
+                tintedWindows = p.getBoolean("window_background_theme", false)
             } else if (key == "pixel_album_art_palette") {
                 currentPixelArtPalette = p.getBoolean("pixel_album_art_palette", false)
             }
@@ -221,7 +227,7 @@ fun KevMusicPlayerTheme(
         }
     }
 
-    val colorScheme = appColorScheme(currentTheme).withThemedContainers()
+    val colorScheme = appColorScheme(currentTheme).withBackgrounds(neutralScreens, tintedWindows)
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -266,19 +272,25 @@ fun KevMusicPlayerTheme(
  * (AlertDialog, menús, hojas inferiores, barras): el diálogo de Cast o de Escuchar juntos no iba con el tema.
  * Se derivan del fondo y la superficie del tema con un toque de su color primario.
  */
-private fun ColorScheme.withThemedContainers(): ColorScheme {
+private fun ColorScheme.withBackgrounds(neutralScreens: Boolean, tintedWindows: Boolean): ColorScheme {
     val light = background.luminance() > 0.5f
     fun tone(base: Color, tint: Float, lift: Float): Color {
         val tinted = androidx.compose.ui.graphics.lerp(base, primary, tint)
         return androidx.compose.ui.graphics.lerp(tinted, if (light) Color.Black else Color.White, lift)
     }
-    return copy(
+    // En los temas oscuros las ventanas, hojas y menús son neutros (ver PopupBackground) salvo que se pidan con
+    // el color del tema; el claro conserva siempre su tono
+    val themedWindows = light || tintedWindows
+    val scheme = copy(
         surfaceContainerLowest = tone(background, 0.00f, 0.00f),
-        surfaceContainerLow = tone(surface, 0.03f, 0.02f),
-        surfaceContainer = tone(surface, 0.05f, 0.04f),
-        surfaceContainerHigh = tone(surface, 0.07f, 0.06f),
-        surfaceContainerHighest = tone(surface, 0.09f, 0.09f),
+        surfaceContainerLow = if (themedWindows) tone(surface, 0.03f, 0.02f) else PopupBackground,
+        surfaceContainer = if (themedWindows) tone(surface, 0.05f, 0.04f) else PopupBackground,
+        surfaceContainerHigh = if (themedWindows) tone(surface, 0.07f, 0.06f) else PopupBackground,
+        surfaceContainerHighest = if (themedWindows) tone(surface, 0.09f, 0.09f) else PopupPanel,
         surfaceBright = tone(surface, 0.06f, 0.12f),
         surfaceDim = background
     )
+    // Pantallas neutras: se quita el tinte de fondos y tarjetas, el tema queda en los acentos
+    return if (light || !neutralScreens) scheme
+    else scheme.copy(background = PopupBackground, surface = PopupBackground, surfaceVariant = NeutralCard, surfaceDim = PopupBackground)
 }

@@ -22,7 +22,7 @@ class BackupManager(
          * demanda, calibración de Escuchar juntos) y compartir por Soulseek, que se activa a mano en cada uno.
          */
         private val PORTABLE_KEYS = listOf(
-            "launcher_icon_follows_theme", "pixel_font", "pixel_icons", "pixel_album_art", "pixel_album_art_level",
+            "launcher_icon_follows_theme", "screen_background", "window_background_theme", "home_quick_style", "pixel_font", "pixel_icons", "pixel_album_art", "pixel_album_art_level",
             "pixel_album_art_palette", "library_layout_mode", "library_song_style", "playlist_view_mode",
             "telegram_enabled", "soulseek_enabled", "ondemand_enabled", "ondemand_cache_mb", "remote_enabled",
             "cast_enabled", "together_enabled", "soulseek_upload_slots", "soulseek_format", "metadata_provider",

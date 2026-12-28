@@ -36,7 +36,7 @@ fun ExcludeFoldersDialog(folders: List<String>, excluded: List<String>, onSave: 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surface,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.85f)
         ) {
             Column(Modifier.padding(20.dp)) {

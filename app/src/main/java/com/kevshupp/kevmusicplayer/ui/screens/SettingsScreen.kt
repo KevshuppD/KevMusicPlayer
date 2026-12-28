@@ -58,7 +58,9 @@ data class SettingSearchItem(
     val description: String,
     val categoryKey: String,
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
-    val action: (() -> Unit)? = null
+    val action: (() -> Unit)? = null,
+    /** Pestaña de Apariencia donde está (0 colores, 1 estilo, 2 idioma y orden). */
+    val tab: Int = 0
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -408,7 +410,7 @@ fun SettingsScreen(
         listOf(
             SettingSearchItem(
                 title = getLocalized("Temas de Colores", "Color Themes"),
-                description = getLocalized("Cyberpunk, Petróleo, Turquesa, Obsidiana, Monocromo", "Cyberpunk, Petrol, Turquoise, Obsidian, Monochrome"),
+                description = getLocalized("Temas, fondo neutro, accesos de Inicio", "Themes, neutral background, Home shortcuts"),
                 categoryKey = "general",
                 icon = Icons.Rounded.Palette
             ),
@@ -422,24 +424,28 @@ fun SettingsScreen(
                 title = getLocalized("Personalizar Reproductor", "Customize Player"),
                 description = getLocalized("Fondo dinámico, intensidad del glow, bordes y visualizador", "Dynamic background, glow intensity, borders, and visualizer"),
                 categoryKey = "general",
+                tab = 1,
                 icon = Icons.Rounded.Tune
             ),
             SettingSearchItem(
                 title = getLocalized("Tamaño de letra e interfaz", "Text and interface size"),
                 description = getLocalized("Agrandar o achicar la app según la pantalla", "Make the app larger or smaller to fit the screen"),
                 categoryKey = "general",
+                tab = 1,
                 icon = Icons.Rounded.FormatSize
             ),
             SettingSearchItem(
                 title = getLocalized("Idioma de la Aplicación", "App Language"),
                 description = getLocalized("Español, English", "Spanish, English"),
                 categoryKey = "general",
+                tab = 2,
                 icon = Icons.Rounded.Language
             ),
             SettingSearchItem(
                 title = getLocalized("Criterio de Ordenación", "Sort Preference"),
                 description = getLocalized("Alfabético, artista, duración de canciones", "Alphabetical, artist, track duration"),
                 categoryKey = "general",
+                tab = 2,
                 icon = Icons.Rounded.SortByAlpha
             ),
             SettingSearchItem(
@@ -752,6 +758,7 @@ fun SettingsScreen(
                                             if (item.action != null) {
                                                 item.action.invoke()
                                             } else {
+                                                appearanceTab = item.tab
                                                 activeCategory = item.categoryKey
                                                 isSearchActive = false
                                                 searchQuery = ""

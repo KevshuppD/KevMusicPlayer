@@ -335,8 +335,22 @@ fun HomeScreen(
                     // Con Pixel Retro los accesos toman colores planos de la paleta (sin degradado, como píxeles)
                     val pixel = com.kevshupp.kevmusicplayer.ui.theme.LocalPixelPalette.current
                     val scheme = MaterialTheme.colorScheme
-                    fun quick(default: Brush, color: () -> Color) = if (pixel != null) SolidColor(color()) else default
-                    val iconTint = if (pixel != null) scheme.onPrimary else Color.White
+                    // Ajustes › Apariencia: accesos de colores o discretos. Se lee al entrar en Inicio
+                    val homeContext = androidx.compose.ui.platform.LocalContext.current
+                    val subtle = remember {
+                        homeContext.getSharedPreferences("settings_prefs", android.content.Context.MODE_PRIVATE)
+                            .getString("home_quick_style", "colors") == "subtle"
+                    }
+                    fun quick(default: Brush, color: () -> Color) = when {
+                        subtle -> SolidColor(scheme.primary.copy(alpha = 0.14f))
+                        pixel != null -> SolidColor(color())
+                        else -> default
+                    }
+                    val iconTint = when {
+                        subtle -> scheme.primary
+                        pixel != null -> scheme.onPrimary
+                        else -> Color.White
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)

@@ -1,6 +1,7 @@
 package com.kevshupp.kevmusicplayer.data
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -71,14 +72,21 @@ object AudioOutputs {
     private fun devices(): List<AudioDeviceInfo> =
         audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.filter { kindOf(it) != null }.orEmpty()
 
-    private fun refresh() {
+    /**
+     * La salida por la que Android manda ahora la música. No basta con mirar qué hay conectado: en el selector
+     * del sistema se puede volver al teléfono con el Bluetooth todavía conectado, y eso no avisa a
+     * [AudioDeviceCallback] (el diálogo vuelve a llamar a esto mientras está abierto).
+     */
+    private fun routedByAndroid(all: List<AudioDeviceInfo>): AudioDeviceInfo? {
+        val media = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
+        val routed = audioManager?.getAudioDevicesForAttributes(media)?.firstOrNull() ?: return null
+        val sameType = all.filter { it.type == routed.type }
+        return sameType.firstOrNull { it.address == routed.address } ?: sameType.firstOrNull()
+    }
+
+    fun refresh() {
         val all = devices()
-        // Sin elección, Android usa lo último conectado: Bluetooth, luego cable o USB, y si no el altavoz
-        val currentId = preferredId?.takeIf { id -> all.any { it.id == id } }
-            ?: (all.firstOrNull { kindOf(it) == Kind.BLUETOOTH }
-                ?: all.firstOrNull { kindOf(it) == Kind.WIRED }
-                ?: all.firstOrNull { kindOf(it) == Kind.USB }
-                ?: all.firstOrNull())?.id
+        val currentId = preferredId?.takeIf { id -> all.any { it.id == id } } ?: routedByAndroid(all)?.id
         _outputs.value = all.map { d ->
             val kind = kindOf(d)!!
             val name = if (kind == Kind.SPEAKER) "" else d.productName?.toString()?.trim().orEmpty()
