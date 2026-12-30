@@ -49,6 +49,16 @@ class BackgroundTasksService : Service() {
         return START_NOT_STICKY
     }
 
+    /**
+     * Android 15+ limita `dataSync` a 6 h cada 24 h en segundo plano; si el servicio no se detiene al avisar,
+     * el sistema cierra la app con error. Las tareas siguen mientras viva el proceso, sin notificación.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        TelemetryLogger.logWarn(this, "BackgroundTasks", "Android agotó el tiempo de dataSync: se quita la notificación de tareas")
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
     override fun onDestroy() {
         job?.cancel()
         super.onDestroy()

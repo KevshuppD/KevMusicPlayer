@@ -40,6 +40,9 @@ class KevMusicPlayerApplication : Application(), ImageLoaderFactory {
             defaultHandler?.uncaughtException(thread, throwable)
         }
 
+        // Fuera del hilo principal: consulta al sistema
+        Thread { com.kevshupp.kevmusicplayer.data.ProcessExitLog.record(this) }.start()
+
         applyPerformanceSettings()
         Thread { com.kevshupp.kevmusicplayer.data.ArtistImageHelper.migrateIfNeeded(this) }.start()
     }

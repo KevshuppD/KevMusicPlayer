@@ -847,12 +847,8 @@ fun PermissionRequestScreen(onPermissionsGranted: () -> Unit) {
         val standardGranted = checkStandardPermissions(context)
         if (!standardGranted) {
             val permissions = mutableListOf<String>()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                permissions.add(Manifest.permission.READ_MEDIA_AUDIO)
-                permissions.add(Manifest.permission.POST_NOTIFICATIONS)
-            } else {
-                permissions.add(Manifest.permission.READ_EXTERNAL_STORAGE)
-            }
+            permissions.add(Manifest.permission.READ_MEDIA_AUDIO)
+            permissions.add(Manifest.permission.POST_NOTIFICATIONS)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 permissions.add(Manifest.permission.BLUETOOTH_CONNECT)
             }
@@ -936,12 +932,8 @@ fun PermissionRequestScreen(onPermissionsGranted: () -> Unit) {
 
 private fun checkStandardPermissions(context: android.content.Context): Boolean {
     val permissions = mutableListOf<String>()
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        permissions.add(Manifest.permission.READ_MEDIA_AUDIO)
-        permissions.add(Manifest.permission.POST_NOTIFICATIONS)
-    } else {
-        permissions.add(Manifest.permission.READ_EXTERNAL_STORAGE)
-    }
+    permissions.add(Manifest.permission.READ_MEDIA_AUDIO)
+    permissions.add(Manifest.permission.POST_NOTIFICATIONS)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         permissions.add(Manifest.permission.BLUETOOTH_CONNECT)
     }

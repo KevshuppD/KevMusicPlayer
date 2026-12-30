@@ -1,5 +1,7 @@
 package com.kevshupp.kevmusicplayer.playback
 
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.distinctUntilChanged
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -621,12 +623,27 @@ class PlaybackService : MediaLibraryService() {
             com.kevshupp.kevmusicplayer.data.cast.CastController.state.collect { st ->
                 val casting = st.device != null
                 // Una canción elegida en pausa que arranca directamente en la TV no pasa por onIsPlayingChanged
-                if (casting && !wasCasting) commitPendingPlay(player)
+                if (casting && !wasCasting) {
+                    commitPendingPlay(player)
+                    // Con la cola restaurada sin preparar (IDLE), Media3 quita la notificación y el primer plano
+                    if (player.playbackState == Player.STATE_IDLE && player.mediaItemCount > 0) player.prepare()
+                }
                 if (casting != wasCasting) {
                     wasCasting = casting
                     runCatching { triggerNotificationUpdate() }
                 }
             }
+        }
+        // Al conectar o irse un PC o un invitado se entra o sale del primer plano
+        serviceScope.launch(Dispatchers.Main) {
+            kotlinx.coroutines.flow.combine(
+                com.kevshupp.kevmusicplayer.data.remote.RemoteControlServer.handoffTargets,
+                com.kevshupp.kevmusicplayer.data.remote.RemoteControlServer.connectedClients,
+                com.kevshupp.kevmusicplayer.data.together.TogetherController.state
+            ) { _, _, _ -> hasRemoteControllers() }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { runCatching { triggerNotificationUpdate() } }
         }
         val sessionBuilder = MediaLibrarySession.Builder(this, player, callback)
         if (pendingIntent != null) {
@@ -662,8 +679,14 @@ class PlaybackService : MediaLibraryService() {
                 // si el sistema ignora startForeground (ver onUpdateNotification)
                 val callback = MediaNotification.Provider.Callback { updated ->
                     lastMediaNotification = updated
-                    onNotificationChangedCallback.onNotificationChanged(updated)
-                    repostNotificationIfRestricted()
+                    // Media3 publica este aviso tardío sin pasar por onUpdateNotification: en pausa saldría del
+                    // primer plano aunque haga falta (ver keepForeground). Se rehace por el camino normal
+                    if (keepForeground()) {
+                        mainHandler.post { runCatching { triggerNotificationUpdate() } }
+                    } else {
+                        onNotificationChangedCallback.onNotificationChanged(updated)
+                        repostNotificationIfRestricted()
+                    }
                 }
                 return defaultNotificationProvider.createNotification(
                     mediaSession, mediaButtonPreferences, actionFactory, callback
@@ -999,6 +1022,8 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = mediaLibrarySession?.player
+        // Transmitiendo, el reproductor local está en pausa: quitar la app de recientes no debe cortar la TV
+        if (com.kevshupp.kevmusicplayer.data.cast.CastController.isCasting) return
         // Con autoreanudación, quitar la app de recientes en pausa tampoco para el servicio
         if (keepForegroundForBluetooth() && isInForeground()) return
         if (player != null && (player.isPlaying || player.playWhenReady)) {
@@ -1018,10 +1043,26 @@ class PlaybackService : MediaLibraryService() {
         session,
         // Transmitiendo (DLNA/Chromecast) el reproductor local está en pausa, pero el servicio debe seguir en primer plano:
         // si no, Android congela el sondeo de la TV y el servidor de audio y la transmisión se corta en segundo plano
-        startInForegroundRequired || com.kevshupp.kevmusicplayer.data.cast.CastController.isCasting ||
-            // Solo si ya está en primer plano o la app está visible: desde segundo plano no daría permiso de audio
-            (keepForegroundForBluetooth() && (isInForeground() || isAppVisible()))
+        startInForegroundRequired || keepForeground()
     )
+
+    /** Motivos para seguir en primer plano aunque el reproductor local esté en pausa. */
+    private fun keepForeground(): Boolean =
+        com.kevshupp.kevmusicplayer.data.cast.CastController.isCasting ||
+            // Solo si ya está en primer plano o la app está visible: desde segundo plano no daría permiso de audio
+            ((keepForegroundForBluetooth() || hasRemoteControllers()) && (isInForeground() || isAppVisible()))
+
+    /**
+     * Un PC de KevMusic Connect o el otro teléfono de Escuchar juntos. Android 17 ignora sin error el play y
+     * el volumen que llegan sin servicio en primer plano, y Media3 lo suelta a los 10 min en pausa.
+     */
+    private fun hasRemoteControllers(): Boolean =
+        Build.VERSION.SDK_INT >= 37 && (
+            com.kevshupp.kevmusicplayer.data.remote.RemoteControlServer.handoffTargets.value.isNotEmpty() ||
+                com.kevshupp.kevmusicplayer.data.remote.RemoteControlServer.connectedClients.value.isNotEmpty() ||
+                com.kevshupp.kevmusicplayer.data.together.TogetherController.state.value.phase ==
+                    com.kevshupp.kevmusicplayer.data.together.TogetherController.Phase.CONNECTED
+            )
 
     private fun onUpdateNotificationInner(session: MediaSession, startInForegroundRequired: Boolean) {
         val restricted = com.kevshupp.kevmusicplayer.data.BackgroundRestriction.isRestricted(this)

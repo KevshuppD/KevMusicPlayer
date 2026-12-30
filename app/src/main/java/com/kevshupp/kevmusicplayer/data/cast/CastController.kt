@@ -348,6 +348,7 @@ object CastController {
     private fun onConnected(session: CastSession) {
         connectTimeout?.cancel()
         dlnaFallback = null
+        holdLocks()
         _state.value = _state.value.copy(device = session.castDevice?.friendlyName ?: "Chromecast", connecting = false, error = null)
         localPlayer?.pause()
         session.remoteMediaClient?.registerCallback(clientCallback)
@@ -435,8 +436,20 @@ object CastController {
 
     private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
 
-    /** Con la pantalla apagada el Wi-Fi entra en ahorro y la TV deja de recibir el audio: se mantiene activo mientras se transmite. */
-    private fun holdWifi() {
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
+
+    /**
+     * Con la pantalla apagada el teléfono suspende la CPU y el Wi-Fi ahorra energía: la TV dejaría de recibir
+     * el audio y la siguiente canción. El reproductor local está en pausa, así que ExoPlayer no los retiene.
+     */
+    private fun holdLocks() {
+        if (wakeLock?.isHeld != true) {
+            wakeLock = runCatching {
+                app.getSystemService(android.os.PowerManager::class.java)
+                    .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "kevmusic:cast")
+                    .apply { setReferenceCounted(false); acquire() }
+            }.getOrNull()
+        }
         if (wifiLock?.isHeld == true) return
         wifiLock = runCatching {
             val mode = if (android.os.Build.VERSION.SDK_INT >= 29) android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY
@@ -446,14 +459,16 @@ object CastController {
         }.getOrNull()
     }
 
-    private fun releaseWifi() {
+    private fun releaseLocks() {
+        runCatching { wakeLock?.takeIf { it.isHeld }?.release() }
+        wakeLock = null
         runCatching { wifiLock?.takeIf { it.isHeld }?.release() }
         wifiLock = null
     }
 
     private fun castToDlna(renderer: DlnaRenderer, songs: List<AudioFile>, positionMs: Long) {
         dlna?.stop {}
-        holdWifi()
+        holdLocks()
         val base = ensureServer() ?: return fail("No hay red local: conecta el teléfono al mismo Wi-Fi que el dispositivo")
         val session = DlnaSession(
             app, renderer, base,
@@ -550,7 +565,7 @@ object CastController {
     }
 
     private fun cleanUp() {
-        releaseWifi()
+        releaseLocks()
         connectTimeout?.cancel()
         runCatching { client()?.unregisterCallback(clientCallback) }
         pending = null

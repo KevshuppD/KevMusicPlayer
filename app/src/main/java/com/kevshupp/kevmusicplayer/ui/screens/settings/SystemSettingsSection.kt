@@ -455,12 +455,7 @@ fun SystemSettingsSection(
                     if (!audioGranted) {
                         Button(
                             onClick = {
-                                val perm = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                                    Manifest.permission.READ_MEDIA_AUDIO
-                                } else {
-                                    Manifest.permission.READ_EXTERNAL_STORAGE
-                                }
-                                audioPermissionLauncher.launch(perm)
+                                audioPermissionLauncher.launch(Manifest.permission.READ_MEDIA_AUDIO)
                             },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             colors = ButtonDefaults.buttonColors(
